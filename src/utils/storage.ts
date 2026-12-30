@@ -2,6 +2,84 @@ import type { Project } from '../types/project';
 
 const STORAGE_KEY = 'aurora_studio_project_v1';
 
+interface SaveFilePickerAcceptType {
+  description: string;
+  accept: Record<string, string[]>;
+}
+
+interface SaveFilePickerOptions {
+  suggestedName?: string;
+  types?: SaveFilePickerAcceptType[];
+  excludeAcceptAllOption?: boolean;
+}
+
+interface WritableStreamLike {
+  write: (data: Blob) => Promise<void>;
+  close: () => Promise<void>;
+  abort?: () => Promise<void>;
+}
+
+export interface SaveFileHandleLike {
+  name: string;
+  createWritable: () => Promise<WritableStreamLike>;
+}
+
+type WindowWithSavePicker = Window & {
+  showSaveFilePicker?: (options?: SaveFilePickerOptions) => Promise<SaveFileHandleLike>;
+};
+
+export type PickSaveResult =
+  | { status: 'picked'; handle: SaveFileHandleLike }
+  | { status: 'cancelled' }
+  | { status: 'unsupported' };
+
+export function supportsSaveFilePicker(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    typeof (window as WindowWithSavePicker).showSaveFilePicker === 'function'
+  );
+}
+
+/**
+ * Opens the OS native "Save As" dialog so the user can pick any folder and filename.
+ * Must be called directly inside a user gesture (click / keydown) before long async work.
+ */
+export async function pickSaveFileHandle(
+  suggestedName: string,
+  mimeType: string,
+  description: string,
+  extensions: string[]
+): Promise<PickSaveResult> {
+  const picker = (window as WindowWithSavePicker).showSaveFilePicker;
+  if (typeof picker !== 'function') {
+    return { status: 'unsupported' };
+  }
+  try {
+    const handle = await picker({
+      suggestedName,
+      types: [{ description, accept: { [mimeType]: extensions } }],
+    });
+    return { status: 'picked', handle };
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      return { status: 'cancelled' };
+    }
+    // Restricted context (e.g., cross-origin iframe / unsupported browser quirk): fall back to download
+    return { status: 'unsupported' };
+  }
+}
+
+export async function writeBlobToHandle(handle: SaveFileHandleLike, blob: Blob): Promise<void> {
+  const writable = await handle.createWritable();
+  try {
+    await writable.write(blob);
+    await writable.close();
+  } catch (err) {
+    await writable.abort?.().catch(() => {});
+    throw err;
+  }
+}
+
 export function saveProjectToStorage(project: Project): boolean {
   try {
     const serialized = JSON.stringify(project);
@@ -30,21 +108,44 @@ export function loadProjectFromStorage(): Project | null {
   }
 }
 
-export function downloadProjectJson(project: Project): void {
+export function getProjectFilename(project: Project): string {
   const safeName =
     project.name
       .toLowerCase()
       .replace(/[^a-z0-9-_]+/g, '-')
       .replace(/^-|-$/g, '') || 'aurora-project';
+  return `${safeName}.aurora.json`;
+}
+
+export function downloadProjectJson(project: Project): string {
+  const filename = getProjectFilename(project);
   const blob = new Blob([JSON.stringify(project, null, 2)], {
     type: 'application/json',
   });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `${safeName}.aurora.json`;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  triggerBlobDownload(blob, filename);
+  return filename;
+}
+
+export async function saveProjectJsonWithPicker(
+  project: Project
+): Promise<{ status: 'saved' | 'downloaded' | 'cancelled'; filename: string }> {
+  const filename = getProjectFilename(project);
+  const pick = await pickSaveFileHandle(filename, 'application/json', 'Aurora Project', [
+    '.aurora.json',
+    '.json',
+  ]);
+  if (pick.status === 'cancelled') {
+    return { status: 'cancelled', filename };
+  }
+  const blob = new Blob([JSON.stringify(project, null, 2)], {
+    type: 'application/json',
+  });
+  if (pick.status === 'picked') {
+    await writeBlobToHandle(pick.handle, blob);
+    return { status: 'saved', filename: pick.handle.name || filename };
+  }
+  triggerBlobDownload(blob, filename);
+  return { status: 'downloaded', filename };
 }
 
 export function readProjectFile(file: File): Promise<Project> {

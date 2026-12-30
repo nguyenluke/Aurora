@@ -38,9 +38,9 @@ import type {
 import { clamp, createId } from './utils/id';
 import { isAnyModKey, isModKey } from './utils/platform';
 import {
-  downloadProjectJson,
   loadProjectFromStorage,
   readProjectFile,
+  saveProjectJsonWithPicker,
   saveProjectToStorage,
 } from './utils/storage';
 
@@ -479,9 +479,17 @@ export default function App() {
     [commitProject]
   );
 
-  const handleSaveJson = useCallback(() => {
-    downloadProjectJson(projectRef.current);
-    notify('Saved .aurora.json project file');
+  const handleSaveJson = useCallback(async () => {
+    try {
+      const result = await saveProjectJsonWithPicker(projectRef.current);
+      if (result.status === 'saved') {
+        notify(`Saved ${result.filename}`);
+      } else if (result.status === 'downloaded') {
+        notify(`Downloaded ${result.filename}`);
+      }
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Could not save project file', 'error');
+    }
   }, [notify]);
 
   const handleLoadJson = useCallback(
