@@ -1,9 +1,9 @@
-import { CheckCircle2, AlertCircle, Info } from 'lucide-react';
-
 export interface ToastMessage {
   id: string;
   text: string;
   kind?: 'success' | 'error' | 'info';
+  actionLabel?: string;
+  onAction?: () => void;
 }
 
 export function Toast({ toasts }: { toasts: ToastMessage[] }) {
@@ -11,15 +11,25 @@ export function Toast({ toasts }: { toasts: ToastMessage[] }) {
   return (
     <div className="toast-container" role="status" aria-live="polite">
       {toasts.map((t) => (
-        <div key={t.id} className="toast-item">
-          {t.kind === 'error' ? (
-            <AlertCircle size={14} color="#fb7185" />
-          ) : t.kind === 'info' ? (
-            <Info size={14} color="#38bdf8" />
-          ) : (
-            <CheckCircle2 size={14} color="#34d399" />
-          )}
+        <div
+          key={t.id}
+          className="toast-item"
+          style={{
+            borderLeftColor:
+              t.kind === 'error' ? '#d64e4e' : t.kind === 'info' ? '#9b978d' : '#e65f2b',
+            pointerEvents: t.onAction ? 'auto' : 'none',
+          }}
+        >
           <span>{t.text}</span>
+          {t.actionLabel && t.onAction && (
+            <button
+              className="toast-action-btn"
+              onClick={t.onAction}
+              type="button"
+            >
+              {t.actionLabel}
+            </button>
+          )}
         </div>
       ))}
     </div>

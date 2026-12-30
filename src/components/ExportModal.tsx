@@ -1,4 +1,4 @@
-import { AlertTriangle, CheckCircle2, Download, Film, Image as ImageIcon, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { DURATION_OPTIONS } from '../data/presets';
 import {
@@ -21,9 +21,9 @@ interface ExportModalProps {
 type ResChoice = 'canvas' | '1080p' | '1440p' | '4k';
 
 const BITRATE_PRESETS = [
-  { id: 'balanced', label: 'Balanced (15 Mbps)', mbps: 15 },
-  { id: 'high', label: 'High Worship (28 Mbps)', mbps: 28 },
-  { id: 'master', label: '4K LED Master (50 Mbps)', mbps: 50 },
+  { id: 'balanced', label: '15 Mbps — Standard', mbps: 15 },
+  { id: 'high', label: '28 Mbps — High', mbps: 28 },
+  { id: 'master', label: '50 Mbps — LED Master', mbps: 50 },
 ] as const;
 
 export function ExportModal({ project, currentT, onClose, onNotify }: ExportModalProps) {
@@ -87,7 +87,7 @@ export function ExportModal({ project, currentT, onClose, onNotify }: ExportModa
       totalFrames: isVideo ? duration * fps : 1,
       percent: 0,
       etaSeconds: null,
-      message: 'Starting deterministic GPU render…',
+      message: 'Preparing GPU context',
     });
 
     try {
@@ -109,7 +109,7 @@ export function ExportModal({ project, currentT, onClose, onNotify }: ExportModa
       );
 
       triggerBlobDownload(result.blob, result.filename);
-      onNotify(`Exported ${result.filename} (${formatBytes(result.blob.size)})`, 'success');
+      onNotify(`Saved ${result.filename} (${formatBytes(result.blob.size)})`, 'success');
       setIsExporting(false);
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
@@ -119,11 +119,11 @@ export function ExportModal({ project, currentT, onClose, onNotify }: ExportModa
           totalFrames: 1,
           percent: 0,
           etaSeconds: null,
-          message: 'Export cancelled.',
+          message: 'Cancelled',
         });
         onNotify('Export cancelled', 'info');
       } else {
-        const msg = err instanceof Error ? err.message : 'Export failed unexpectedly';
+        const msg = err instanceof Error ? err.message : 'Export failed';
         setProgress({
           phase: 'error',
           currentFrame: 0,
@@ -148,21 +148,16 @@ export function ExportModal({ project, currentT, onClose, onNotify }: ExportModa
         onClick={(e) => e.stopPropagation()}
       >
         <div className="modal-header">
-          <div>
-            <h2 id="export-modal-title" className="modal-title">
-              Export Seamless Background
-            </h2>
-            <div style={{ fontSize: 11.5, color: '#64748b', marginTop: 2 }}>
-              Frame-accurate GPU rendering for ProPresenter, EasyWorship & OBS
-            </div>
-          </div>
+          <h2 id="export-modal-title" className="modal-title">
+            Export
+          </h2>
           <button
             className="btn btn-ghost btn-icon"
             onClick={onClose}
             disabled={isExporting}
             aria-label="Close export dialog"
           >
-            <X size={16} />
+            <X size={15} />
           </button>
         </div>
 
@@ -172,21 +167,20 @@ export function ExportModal({ project, currentT, onClose, onNotify }: ExportModa
             <div className="format-cards">
               {(
                 [
-                  { id: 'mp4', label: 'MP4 Loop', sub: 'H.264', icon: Film },
-                  { id: 'webm', label: 'WebM Loop', sub: 'VP9/VP8', icon: Film },
-                  { id: 'png', label: 'PNG Still', sub: 'Lossless', icon: ImageIcon },
-                  { id: 'jpg', label: 'JPG Still', sub: 'Compact', icon: ImageIcon },
+                  { id: 'mp4', label: 'MP4', sub: 'H.264' },
+                  { id: 'webm', label: 'WebM', sub: 'VP9/VP8' },
+                  { id: 'png', label: 'PNG', sub: 'STILL' },
+                  { id: 'jpg', label: 'JPG', sub: 'STILL' },
                 ] as const
-              ).map(({ id, label, sub, icon: Icon }) => (
+              ).map(({ id, label, sub }) => (
                 <button
                   key={id}
                   className={`format-card ${format === id ? 'active' : ''}`}
                   disabled={isExporting}
                   onClick={() => setFormat(id)}
                 >
-                  <Icon size={16} />
-                  <strong style={{ fontSize: 12 }}>{label}</strong>
-                  <span style={{ fontSize: 10, color: '#64748b' }}>{sub}</span>
+                  <strong style={{ fontSize: 12.5 }}>{label}</strong>
+                  <span className="format-sub">{sub}</span>
                 </button>
               ))}
             </div>
@@ -197,10 +191,10 @@ export function ExportModal({ project, currentT, onClose, onNotify }: ExportModa
             <div className="seg-group">
               {(
                 [
-                  { id: '1080p', label: 'Full HD 1080p' },
-                  { id: '1440p', label: 'QHD 1440p' },
-                  { id: '4k', label: '4K UHD 2160p' },
-                  { id: 'canvas', label: 'Match Canvas' },
+                  { id: '1080p', label: '1080p' },
+                  { id: '1440p', label: '1440p' },
+                  { id: '4k', label: '4K' },
+                  { id: 'canvas', label: 'Canvas' },
                 ] as const
               ).map((r) => (
                 <button
@@ -213,16 +207,13 @@ export function ExportModal({ project, currentT, onClose, onNotify }: ExportModa
                 </button>
               ))}
             </div>
-            <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 2 }}>
-              Output dimensions: <strong style={{ color: '#f1f5f9' }}>{targetDims.width} × {targetDims.height}px</strong>
-            </div>
           </div>
 
           {isVideo && (
             <>
               <div className="field-grid-2">
                 <div className="field-row">
-                  <span className="section-label">Loop Duration</span>
+                  <span className="section-label">Duration</span>
                   <select
                     className="studio-select"
                     disabled={isExporting}
@@ -231,28 +222,28 @@ export function ExportModal({ project, currentT, onClose, onNotify }: ExportModa
                   >
                     {DURATION_OPTIONS.map((d) => (
                       <option key={d} value={d}>
-                        {d} seconds ({d * fps} frames)
+                        {d}s · {d * fps} frames
                       </option>
                     ))}
                   </select>
                 </div>
 
                 <div className="field-row">
-                  <span className="section-label">Frame Rate</span>
+                  <span className="section-label">Rate</span>
                   <select
                     className="studio-select"
                     disabled={isExporting}
                     value={fps}
                     onChange={(e) => setFps(Number(e.target.value) as 30 | 60)}
                   >
-                    <option value={30}>30 fps (Smooth, Fast Export)</option>
-                    <option value={60}>60 fps (Ultra Fluid LED)</option>
+                    <option value={30}>30 FPS</option>
+                    <option value={60}>60 FPS</option>
                   </select>
                 </div>
               </div>
 
               <div className="field-row">
-                <span className="section-label">Video Bitrate</span>
+                <span className="section-label">Bitrate</span>
                 <select
                   className="studio-select"
                   disabled={isExporting}
@@ -269,18 +260,20 @@ export function ExportModal({ project, currentT, onClose, onNotify }: ExportModa
             </>
           )}
 
+          <div className="spec-row">
+            <span>
+              {targetDims.width}×{targetDims.height}px
+              {isVideo ? ` · ${duration * fps}f · ${fps}fps` : ' · single frame'}
+            </span>
+            <strong>{isVideo ? `~${formatBytes(estSizeBytes)}` : format.toUpperCase()}</strong>
+          </div>
+
           {project.lyricOverlay.enabled && (
             <div
               className="toggle-row"
               onClick={() => !isExporting && setIncludeLyrics((v) => !v)}
-              style={{
-                padding: '8px 10px',
-                borderRadius: 8,
-                background: 'rgba(255,255,255,0.03)',
-                border: '1px solid rgba(255,255,255,0.08)',
-              }}
             >
-              <span>Bake Lyric Preview Overlay into export</span>
+              <span>Include lyric overlay</span>
               <div className={`toggle-switch ${includeLyrics ? 'on' : ''}`}>
                 <div className="toggle-knob" />
               </div>
@@ -290,56 +283,38 @@ export function ExportModal({ project, currentT, onClose, onNotify }: ExportModa
           {isVideo && caps && (() => {
             const mp4Ready = format === 'mp4' && caps.mp4Supported;
             const webmReady = format === 'webm' && caps.webmSupported;
-            const isWarn = (format === 'mp4' && !caps.mp4Supported) || (format === 'webm' && !caps.webmSupported);
+            const isWarn =
+              (format === 'mp4' && !caps.mp4Supported) ||
+              (format === 'webm' && !caps.webmSupported);
             const statusText = mp4Ready
               ? caps.hardwareHint
               : webmReady
               ? `WebCodecs WebM Ready (${caps.webmCodec})`
               : format === 'mp4'
-              ? 'MP4 H.264 unavailable in this browser — will fall back to WebM.'
-              : 'WebCodecs VP9/VP8 unavailable — will use MediaRecorder WebM fallback.';
+              ? 'MP4 H.264 unavailable — falls back to WebM'
+              : 'WebCodecs VP9/VP8 unavailable — MediaRecorder fallback';
 
             return (
               <div className={`info-banner ${isWarn ? 'warn' : ''}`}>
-                {isWarn ? (
-                  <AlertTriangle size={15} style={{ flexShrink: 0, marginTop: 1 }} />
-                ) : (
-                  <CheckCircle2 size={15} style={{ flexShrink: 0, marginTop: 1, color: '#34d399' }} />
-                )}
-                <div>
-                  <div>{statusText}</div>
-                  <div style={{ opacity: 0.78, marginTop: 2 }}>
-                    Estimated size: <strong>~{formatBytes(estSizeBytes)}</strong> • Zero dropped frames (deterministic frame clock)
-                  </div>
-                </div>
+                <span>{statusText}</span>
               </div>
             );
           })()}
 
           {progress && (
-            <div
-              style={{
-                padding: '12px',
-                borderRadius: 10,
-                background: 'rgba(0,0,0,0.28)',
-                border: '1px solid rgba(255,255,255,0.08)',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 7,
-              }}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12 }}>
-                <span style={{ color: progress.phase === 'error' ? '#fb7185' : '#e2e8f0' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontFamily: 'var(--font-mono)', fontSize: 10.5 }}>
+                <span style={{ color: progress.phase === 'error' ? 'var(--err)' : 'var(--ink-2)' }}>
                   {progress.message}
                 </span>
-                <strong style={{ fontVariantNumeric: 'tabular-nums' }}>{progress.percent}%</strong>
+                <strong>{progress.percent}%</strong>
               </div>
               <div className="progress-track">
                 <div className="progress-fill" style={{ width: `${progress.percent}%` }} />
               </div>
               {progress.etaSeconds !== null && progress.phase === 'rendering' && (
-                <div style={{ fontSize: 11, color: '#64748b' }}>
-                  Estimated time remaining: ~{Math.max(1, Math.round(progress.etaSeconds))}s
+                <div style={{ fontFamily: 'var(--font-mono)', fontSize: 10, color: 'var(--ink-3)' }}>
+                  ETA ~{Math.max(1, Math.round(progress.etaSeconds))}s
                 </div>
               )}
             </div>
@@ -347,16 +322,13 @@ export function ExportModal({ project, currentT, onClose, onNotify }: ExportModa
         </div>
 
         <div className="modal-footer">
-          <div style={{ fontSize: 11, color: '#64748b' }}>
-            Tip: Keep Lyric Overlay off for clean worship backgrounds.
-          </div>
+          <span style={{ fontFamily: 'var(--font-mono)', fontSize: 10, color: 'var(--ink-3)' }}>
+            {project.name}
+          </span>
           <div style={{ display: 'flex', gap: 8 }}>
             {isExporting ? (
-              <button
-                className="btn btn-danger"
-                onClick={() => abortRef.current?.abort()}
-              >
-                Cancel Export
+              <button className="btn btn-danger" onClick={() => abortRef.current?.abort()}>
+                Cancel
               </button>
             ) : (
               <>
@@ -364,10 +336,7 @@ export function ExportModal({ project, currentT, onClose, onNotify }: ExportModa
                   Close
                 </button>
                 <button className="btn btn-primary" onClick={handleStart}>
-                  <Download size={14} />
-                  <span>
-                    Export {targetDims.height >= 2160 ? '4K' : `${targetDims.height}p`} {format.toUpperCase()}
-                  </span>
+                  Export {targetDims.height >= 2160 ? '4K' : `${targetDims.height}p`} {format.toUpperCase()}
                 </button>
               </>
             )}

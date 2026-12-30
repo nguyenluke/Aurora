@@ -16,16 +16,62 @@ export type ShaderKind =
   | 'particles'
   | 'waves'
   | 'nebula'
-  | 'caustics';
+  | 'caustics'
+  | 'starfield'
+  | 'rings'
+  | 'mesh'
+  | 'horizon'
+  | 'spotlights'
+  | 'led-grid'
+  | 'strobe-bars'
+  | 'warp-tunnel'
+  | 'horizon-grad'
+  | 'dot-tunnel'
+  | 'op-wave'
+  | 'gold-parchment'
+  | 'molten-silk'
+  | 'starfall'
+  | 'velvet-curtains'
+  | 'candle-bokeh'
+  | 'rect-tunnel'
+  | 'paint-canvas'
+  | 'fluted-glass'
+  | 'chromatic-bloom'
+  | 'storm-ocean'
+  | 'king-star'
+  | 'light-streaks'
+  | 'solar-orb'
+  | 'chrome-fold'
+  | 'sky-clouds';
+
+export type KineticKind =
+  | 'marquee'
+  | 'matrix-word'
+  | 'editorial-stack'
+  | 'radial-ring'
+  | 'arch-wall'
+  | 'ticker-frame'
+  | 'hymnal-sheet';
+
+export type MatrixFillStyle = 'micro-text' | 'dots' | 'bars';
 
 export type ShapeKind =
   | 'circle'
   | 'ring'
   | 'arch'
+  | 'double-arch'
   | 'cross'
+  | 'neon-cross'
   | 'rounded-rect'
   | 'diamond'
+  | 'triangle'
+  | 'hexagon'
+  | 'faceted-gem'
   | 'sunburst'
+  | 'corner-brackets'
+  | 'wave-divider'
+  | 'crown'
+  | 'dove'
   | 'svg-path';
 
 export type MotionPreset =
@@ -35,6 +81,26 @@ export type MotionPreset =
   | 'orbit'
   | 'spin'
   | 'pulse';
+
+export interface ColorStop {
+  id: string;
+  color: string;
+  position: number; // 0..100
+}
+
+export type BackgroundMode = 'solid' | 'linear' | 'radial' | 'mesh';
+
+export interface BackgroundConfig {
+  mode: BackgroundMode;
+  solidColor: string;
+  stops: ColorStop[];
+  angle: number; // degrees for linear (0..360)
+  centerX: number; // 0..1 for radial
+  centerY: number; // 0..1 for radial
+  radius: number; // 0.2..1.8 for radial
+  meshColors: [string, string, string, string];
+  meshSoftness: number; // 0.2..1.0
+}
 
 export interface BaseLayer {
   id: string;
@@ -71,7 +137,6 @@ export interface ShapeLayer extends BaseLayer {
   /** Normalized width/height relative to canvas width/height */
   width: number;
   height: number;
-  /** Preserve aspect ratio relative to canvas shorter side when rendering symmetric shapes */
   rotation: number; // degrees
   fillType: 'solid' | 'linear' | 'radial' | 'none';
   fillColor: string;
@@ -131,7 +196,47 @@ export interface ImageLayer extends BaseLayer {
   motionCycles: number;
 }
 
-export type Layer = ShaderLayer | ShapeLayer | TextLayer | ImageLayer;
+export interface KineticLayer extends BaseLayer {
+  type: 'kinetic';
+  style: KineticKind;
+  /** Main display word or phrase (for marquee, matrix-word, radial-ring, or line 1 of editorial) */
+  text: string;
+  /** Optional secondary line or micro-text fill pattern string */
+  secondaryText: string;
+  fontFamily: string;
+  fontWeight: number;
+  color: string;
+  accentColor: string;
+  /** Fill style for matrix-word LED mask */
+  matrixFill: MatrixFillStyle;
+  /** Alternating hollow outlined rows for marquee */
+  outlineAlternate: boolean;
+  /** Subtle uppercase transform */
+  uppercase: boolean;
+  /** Italic style */
+  italic: boolean;
+  /** Row count for marquee (3..12) or ring count for radial-ring (1..3) */
+  rows: number;
+  /** Scale multiplier (0.4..2.2) */
+  scale: number;
+  /** Rotation angle in degrees (-45..45 for marquee, -180..180 general) */
+  angle: number;
+  /** Horizontal/vertical wave warp amount (0..1) */
+  warp: number;
+  /** Gap spacing between repetitions (0.1..1.5) */
+  spacing: number;
+  /** Normalized center X/Y (0..1) */
+  x: number;
+  y: number;
+  /** Glow blur at 1920 reference width */
+  glowBlur: number;
+  /** Integer seamless cycles over loop duration (1..4) */
+  cycles: number;
+  /** Reverse scroll/rotation direction */
+  reverse: boolean;
+}
+
+export type Layer = ShaderLayer | ShapeLayer | TextLayer | ImageLayer | KineticLayer;
 
 export interface GlobalFX {
   /** Subtle radial darkening around edges (0..1) */
@@ -144,7 +249,6 @@ export interface GlobalFX {
   brightness: number; // 0.5..1.5
   contrast: number; // 0.5..1.5
   saturation: number; // 0..2
-  /** Soft bloom/glow blur feel on top (not destructive) */
   warmth: number; // -1..1 (cool to warm tint)
 }
 
@@ -170,7 +274,10 @@ export interface Project {
   height: number;
   duration: number; // seconds (5, 10, 15, 20, 30)
   fps: 30 | 60;
+  /** Legacy base hex color (kept synced with background.solidColor) */
   backgroundColor: string;
+  /** Full custom background designer config */
+  background?: BackgroundConfig;
   /** Layers ordered bottom (index 0) to top (last index) */
   layers: Layer[];
   fx: GlobalFX;
