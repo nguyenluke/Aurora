@@ -300,6 +300,22 @@ export default function App() {
     [commitProject]
   );
 
+  const reorderLayer = useCallback(
+    (id: string, toIndex: number) => {
+      commitProject((prev) => {
+        const fromIdx = prev.layers.findIndex((l) => l.id === id);
+        if (fromIdx === -1) return prev;
+        const clamped = Math.max(0, Math.min(prev.layers.length - 1, toIndex));
+        if (fromIdx === clamped) return prev;
+        const copy = [...prev.layers];
+        const [item] = copy.splice(fromIdx, 1);
+        copy.splice(clamped, 0, item);
+        return { ...prev, layers: copy };
+      });
+    },
+    [commitProject]
+  );
+
   const duplicateLayer = useCallback(
     (id: string) => {
       const target = projectRef.current.layers.find((l) => l.id === id);
@@ -812,6 +828,7 @@ export default function App() {
           onToggleVisible={toggleVisible}
           onToggleLock={toggleLock}
           onMoveLayer={moveLayer}
+          onReorderLayer={reorderLayer}
           onDuplicateLayer={duplicateLayer}
           onDeleteLayer={deleteLayer}
           onClearLayers={clearLayers}

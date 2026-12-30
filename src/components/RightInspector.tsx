@@ -1,5 +1,5 @@
 import { RefreshCw, Trash2, Upload } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   BLEND_MODES,
   BUNDLED_FONTS,
@@ -49,6 +49,9 @@ function SliderField({
   max,
   step = 0.01,
   display,
+  valueScale = 1,
+  hardMin,
+  hardMax,
   onChange,
 }: {
   label: string;
@@ -58,8 +61,23 @@ function SliderField({
   max: number;
   step?: number;
   display?: string;
+  /** Multiplier for click-to-type numeric entry (e.g. 100 for % sliders). */
+  valueScale?: number;
+  hardMin?: number;
+  hardMax?: number;
   onChange: (val: number) => void;
 }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState('');
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (editing) {
+      inputRef.current?.focus();
+      inputRef.current?.select();
+    }
+  }, [editing]);
+
   const isModified =
     defaultValue !== undefined && Math.abs(value - defaultValue) > Math.max(step * 0.5, 0.001);
 
@@ -67,6 +85,24 @@ function SliderField({
     if (defaultValue !== undefined) {
       onChange(defaultValue);
     }
+  };
+
+  const openEditor = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const scaled = value * valueScale;
+    const rounded = valueScale >= 100 || step >= 1 ? Math.round(scaled) : Number(scaled.toFixed(2));
+    setDraft(String(rounded));
+    setEditing(true);
+  };
+
+  const commitDraft = () => {
+    setEditing(false);
+    const parsed = parseFloat(draft.replace(/[^0-9.-]/g, ''));
+    if (!Number.isFinite(parsed)) return;
+    let next = parsed / valueScale;
+    if (hardMin !== undefined) next = Math.max(hardMin, next);
+    if (hardMax !== undefined) next = Math.min(hardMax, next);
+    onChange(next);
   };
 
   const resetTip =
@@ -88,7 +124,32 @@ function SliderField({
             <span className="slider-modified-dot" aria-hidden="true" />
           )}
         </span>
-        <span className="field-val">{display ?? value.toFixed(2)}</span>
+        {editing ? (
+          <input
+            ref={inputRef}
+            type="text"
+            className="field-val-input"
+            value={draft}
+            aria-label={`Enter ${label} value`}
+            onChange={(e) => setDraft(e.target.value)}
+            onBlur={commitDraft}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') commitDraft();
+              else if (e.key === 'Escape') setEditing(false);
+            }}
+            onClick={(e) => e.stopPropagation()}
+            onDoubleClick={(e) => e.stopPropagation()}
+          />
+        ) : (
+          <span
+            className="field-val editable"
+            title="Click to type any exact value (even beyond slider range)"
+            onClick={openEditor}
+            onDoubleClick={(e) => e.stopPropagation()}
+          >
+            {display ?? value.toFixed(2)}
+          </span>
+        )}
       </div>
       <input
         type="range"
@@ -96,7 +157,7 @@ function SliderField({
         min={min}
         max={max}
         step={step}
-        value={value}
+        value={Math.min(max, Math.max(min, value))}
         title={resetTip}
         onDoubleClick={handleReset}
         onChange={(e) => onChange(parseFloat(e.target.value))}
@@ -209,6 +270,9 @@ export function RightInspector({
                   defaultValue={1}
                   min={0}
                   max={1}
+                  valueScale={100}
+                  hardMin={0}
+                  hardMax={1}
                   display={`${Math.round(selectedLayer.opacity * 100)}%`}
                   onChange={(v) => onUpdateLayer(selectedLayer.id, { opacity: v })}
                 />
@@ -284,8 +348,10 @@ export function RightInspector({
                   label="Scale"
                   value={selectedLayer.scale}
                   defaultValue={0.5}
-                  min={0.08}
-                  max={3}
+                  min={0.05}
+                  max={5}
+                  valueScale={100}
+                  hardMin={0.01}
                   display={`${Math.round(selectedLayer.scale * 100)}%`}
                   onChange={(v) => onUpdateLayer(selectedLayer.id, { scale: v } as Partial<ImageLayer>)}
                 />
@@ -304,8 +370,9 @@ export function RightInspector({
                   value={selectedLayer.blur}
                   defaultValue={0}
                   min={0}
-                  max={48}
+                  max={96}
                   step={1}
+                  hardMin={0}
                   display={`${selectedLayer.blur}px`}
                   onChange={(v) => onUpdateLayer(selectedLayer.id, { blur: v } as Partial<ImageLayer>)}
                 />
@@ -313,8 +380,9 @@ export function RightInspector({
                   label="Brightness"
                   value={selectedLayer.brightness}
                   defaultValue={1}
-                  min={0.2}
-                  max={2}
+                  min={0}
+                  max={3}
+                  hardMin={0}
                   onChange={(v) =>
                     onUpdateLayer(selectedLayer.id, { brightness: v } as Partial<ImageLayer>)
                   }
@@ -323,8 +391,9 @@ export function RightInspector({
                   label="Contrast"
                   value={selectedLayer.contrast}
                   defaultValue={1}
-                  min={0.2}
-                  max={2}
+                  min={0}
+                  max={3}
+                  hardMin={0}
                   onChange={(v) =>
                     onUpdateLayer(selectedLayer.id, { contrast: v } as Partial<ImageLayer>)
                   }
@@ -334,7 +403,8 @@ export function RightInspector({
                   value={selectedLayer.saturation}
                   defaultValue={1}
                   min={0}
-                  max={2}
+                  max={3}
+                  hardMin={0}
                   onChange={(v) =>
                     onUpdateLayer(selectedLayer.id, { saturation: v } as Partial<ImageLayer>)
                   }
@@ -410,7 +480,10 @@ export function RightInspector({
                 value={project.fx.centerDim}
                 defaultValue={0.16}
                 min={0}
-                max={0.8}
+                max={1}
+                valueScale={100}
+                hardMin={0}
+                hardMax={1}
                 display={`${Math.round(project.fx.centerDim * 100)}%`}
                 onChange={(v) => onUpdateFX({ centerDim: v })}
               />
@@ -420,6 +493,9 @@ export function RightInspector({
                 defaultValue={0.38}
                 min={0}
                 max={1}
+                valueScale={100}
+                hardMin={0}
+                hardMax={1.5}
                 display={`${Math.round(project.fx.vignette * 100)}%`}
                 onChange={(v) => onUpdateFX({ vignette: v })}
               />
@@ -428,7 +504,10 @@ export function RightInspector({
                 value={project.fx.grain}
                 defaultValue={0.06}
                 min={0}
-                max={0.3}
+                max={0.6}
+                valueScale={100}
+                hardMin={0}
+                hardMax={1}
                 display={`${Math.round(project.fx.grain * 100)}%`}
                 onChange={(v) => onUpdateFX({ grain: v })}
               />
@@ -436,8 +515,10 @@ export function RightInspector({
                 label="Temperature"
                 value={project.fx.warmth}
                 defaultValue={0}
-                min={-0.6}
-                max={0.6}
+                min={-1}
+                max={1}
+                hardMin={-1.5}
+                hardMax={1.5}
                 display={project.fx.warmth >= 0 ? `+${project.fx.warmth.toFixed(2)}` : project.fx.warmth.toFixed(2)}
                 onChange={(v) => onUpdateFX({ warmth: v })}
               />
@@ -445,16 +526,18 @@ export function RightInspector({
                 label="Brightness"
                 value={project.fx.brightness}
                 defaultValue={1}
-                min={0.6}
-                max={1.4}
+                min={0.2}
+                max={2.2}
+                hardMin={0}
                 onChange={(v) => onUpdateFX({ brightness: v })}
               />
               <SliderField
                 label="Contrast"
                 value={project.fx.contrast}
                 defaultValue={1.03}
-                min={0.7}
-                max={1.5}
+                min={0.4}
+                max={2.2}
+                hardMin={0}
                 onChange={(v) => onUpdateFX({ contrast: v })}
               />
               <SliderField
@@ -462,7 +545,8 @@ export function RightInspector({
                 value={project.fx.saturation}
                 defaultValue={1.05}
                 min={0}
-                max={1.8}
+                max={2.5}
+                hardMin={0}
                 onChange={(v) => onUpdateFX({ saturation: v })}
               />
             </div>
@@ -660,7 +744,7 @@ function ShaderInspector({
             <span className="field-val">{layer.cycles}×</span>
           </div>
           <div className="seg-group">
-            {[1, 2, 3, 4].map((c) => (
+            {[1, 2, 4, 8].map((c) => (
               <button
                 key={c}
                 className={`seg-btn ${layer.cycles === c ? 'active' : ''}`}
@@ -671,11 +755,22 @@ function ShaderInspector({
             ))}
           </div>
         </div>
+        <SliderField
+          label="Speed Cycles"
+          value={layer.cycles}
+          defaultValue={1}
+          min={1}
+          max={16}
+          step={1}
+          hardMin={1}
+          display={`${Math.round(layer.cycles)}×`}
+          onChange={(v) => onChange({ cycles: Math.max(1, Math.round(v)) })}
+        />
 
-        <SliderField label="Scale" value={layer.scale} defaultValue={1} min={0.4} max={2.4} onChange={(v) => onChange({ scale: v })} />
-        <SliderField label="Intensity" value={layer.intensity} defaultValue={1} min={0.2} max={2} onChange={(v) => onChange({ intensity: v })} />
-        <SliderField label="Softness" value={layer.softness} defaultValue={0.55} min={0.05} max={1} onChange={(v) => onChange({ softness: v })} />
-        <SliderField label="Density" value={layer.density} defaultValue={0.55} min={0.1} max={1} onChange={(v) => onChange({ density: v })} />
+        <SliderField label="Scale" value={layer.scale} defaultValue={1} min={0.1} max={5} hardMin={0.02} onChange={(v) => onChange({ scale: v })} />
+        <SliderField label="Intensity" value={layer.intensity} defaultValue={1} min={0} max={5} hardMin={0} onChange={(v) => onChange({ intensity: v })} />
+        <SliderField label="Softness" value={layer.softness} defaultValue={0.55} min={0} max={2} hardMin={0} onChange={(v) => onChange({ softness: v })} />
+        <SliderField label="Density" value={layer.density} defaultValue={0.55} min={0.05} max={2.5} hardMin={0.01} onChange={(v) => onChange({ density: v })} />
         <SliderField
           label="Angle"
           value={layer.angle}
@@ -691,8 +786,9 @@ function ShaderInspector({
             label="Origin X"
             value={layer.originX}
             defaultValue={0.5}
-            min={0}
-            max={1}
+            min={-1}
+            max={2}
+            valueScale={100}
             display={`${Math.round(layer.originX * 100)}%`}
             onChange={(v) => onChange({ originX: v })}
           />
@@ -700,12 +796,18 @@ function ShaderInspector({
             label="Origin Y"
             value={layer.originY}
             defaultValue={0.5}
-            min={-0.15}
-            max={1.15}
+            min={-1}
+            max={2}
+            valueScale={100}
             display={`${Math.round(layer.originY * 100)}%`}
             onChange={(v) => onChange({ originY: v })}
           />
         </div>
+        <ToggleRow
+          label="Reverse motion"
+          checked={Boolean(layer.reverse)}
+          onChange={(v) => onChange({ reverse: v })}
+        />
       </div>
     </>
   );
@@ -756,12 +858,12 @@ function ShapeInspector({
         )}
 
         <div className="field-grid-2">
-          <SliderField label="X" value={layer.x} defaultValue={0.5} min={0} max={1} display={`${Math.round(layer.x * 100)}%`} onChange={(v) => onChange({ x: v })} />
-          <SliderField label="Y" value={layer.y} defaultValue={0.5} min={0} max={1} display={`${Math.round(layer.y * 100)}%`} onChange={(v) => onChange({ y: v })} />
+          <SliderField label="X" value={layer.x} defaultValue={0.5} min={-0.5} max={1.5} valueScale={100} display={`${Math.round(layer.x * 100)}%`} onChange={(v) => onChange({ x: v })} />
+          <SliderField label="Y" value={layer.y} defaultValue={0.5} min={-0.5} max={1.5} valueScale={100} display={`${Math.round(layer.y * 100)}%`} onChange={(v) => onChange({ y: v })} />
         </div>
         <div className="field-grid-2">
-          <SliderField label="W" value={layer.width} defaultValue={0.28} min={0.04} max={1.2} display={`${Math.round(layer.width * 100)}%`} onChange={(v) => onChange({ width: v })} />
-          <SliderField label="H" value={layer.height} defaultValue={0.5} min={0.04} max={1.2} display={`${Math.round(layer.height * 100)}%`} onChange={(v) => onChange({ height: v })} />
+          <SliderField label="W" value={layer.width} defaultValue={0.28} min={0.02} max={2.5} valueScale={100} hardMin={0.01} display={`${Math.round(layer.width * 100)}%`} onChange={(v) => onChange({ width: v })} />
+          <SliderField label="H" value={layer.height} defaultValue={0.5} min={0.02} max={2.5} valueScale={100} hardMin={0.01} display={`${Math.round(layer.height * 100)}%`} onChange={(v) => onChange({ height: v })} />
         </div>
         <SliderField label="Rotation" value={layer.rotation} defaultValue={0} min={-180} max={180} step={1} display={`${layer.rotation}°`} onChange={(v) => onChange({ rotation: v })} />
       </div>
@@ -786,7 +888,7 @@ function ShapeInspector({
         )}
 
         <div className="field-grid-2">
-          <SliderField label="Stroke" value={layer.strokeWidth} defaultValue={2.5} min={0} max={24} step={0.5} display={`${layer.strokeWidth}px`} onChange={(v) => onChange({ strokeWidth: v })} />
+          <SliderField label="Stroke" value={layer.strokeWidth} defaultValue={2.5} min={0} max={60} step={0.5} hardMin={0} display={`${layer.strokeWidth}px`} onChange={(v) => onChange({ strokeWidth: v })} />
           <div className="field-row">
             <span className="field-label-line">Color</span>
             <input type="color" className="studio-color" value={layer.strokeColor} onChange={(e) => onChange({ strokeColor: e.target.value })} />
@@ -795,11 +897,11 @@ function ShapeInspector({
         <ToggleRow label="Dashed" checked={layer.strokeDashed} onChange={(v) => onChange({ strokeDashed: v })} />
 
         {layer.shape === 'rounded-rect' && (
-          <SliderField label="Radius" value={layer.cornerRadius} defaultValue={24} min={0} max={100} step={1} display={`${layer.cornerRadius}%`} onChange={(v) => onChange({ cornerRadius: v })} />
+          <SliderField label="Radius" value={layer.cornerRadius} defaultValue={24} min={0} max={100} step={1} hardMin={0} hardMax={100} display={`${layer.cornerRadius}%`} onChange={(v) => onChange({ cornerRadius: v })} />
         )}
 
         <div className="field-grid-2">
-          <SliderField label="Glow" value={layer.glowBlur} defaultValue={10} min={0} max={160} step={2} display={`${layer.glowBlur}px`} onChange={(v) => onChange({ glowBlur: v })} />
+          <SliderField label="Glow" value={layer.glowBlur} defaultValue={10} min={0} max={240} step={2} hardMin={0} display={`${layer.glowBlur}px`} onChange={(v) => onChange({ glowBlur: v })} />
           <div className="field-row">
             <span className="field-label-line">Color</span>
             <input type="color" className="studio-color" value={layer.glowColor} onChange={(e) => onChange({ glowColor: e.target.value })} />
@@ -863,9 +965,13 @@ function TextInspector({
           </button>
         ))}
       </div>
-      <SliderField label="Size" value={layer.fontSize} defaultValue={96} min={20} max={320} step={2} display={`${layer.fontSize}px`} onChange={(v) => onChange({ fontSize: v })} />
-      <SliderField label="Tracking" value={layer.letterSpacing} defaultValue={0.16} min={-0.05} max={0.6} step={0.01} display={`${layer.letterSpacing.toFixed(2)}em`} onChange={(v) => onChange({ letterSpacing: v })} />
-      <SliderField label="Leading" value={layer.lineHeight} defaultValue={1.15} min={0.85} max={2} step={0.05} onChange={(v) => onChange({ lineHeight: v })} />
+      <SliderField label="Size" value={layer.fontSize} defaultValue={96} min={12} max={560} step={2} hardMin={6} display={`${layer.fontSize}px`} onChange={(v) => onChange({ fontSize: v })} />
+      <SliderField label="Tracking" value={layer.letterSpacing} defaultValue={0.16} min={-0.15} max={1.2} step={0.01} display={`${layer.letterSpacing.toFixed(2)}em`} onChange={(v) => onChange({ letterSpacing: v })} />
+      <SliderField label="Leading" value={layer.lineHeight} defaultValue={1.15} min={0.6} max={3} step={0.05} hardMin={0.4} onChange={(v) => onChange({ lineHeight: v })} />
+      <div className="field-grid-2">
+        <SliderField label="Pos X" value={layer.x} defaultValue={0.5} min={-0.5} max={1.5} valueScale={100} display={`${Math.round(layer.x * 100)}%`} onChange={(v) => onChange({ x: v })} />
+        <SliderField label="Pos Y" value={layer.y} defaultValue={0.5} min={-0.5} max={1.5} valueScale={100} display={`${Math.round(layer.y * 100)}%`} onChange={(v) => onChange({ y: v })} />
+      </div>
       <div className="field-grid-2">
         <select className="studio-select" value={layer.fontWeight} onChange={(e) => onChange({ fontWeight: Number(e.target.value) })}>
           {[400, 500, 600, 700, 800].map((w) => (
@@ -876,7 +982,7 @@ function TextInspector({
       </div>
       <ToggleRow label="Uppercase" checked={layer.uppercase} onChange={(v) => onChange({ uppercase: v })} />
       <ToggleRow label="Italic" checked={layer.italic} onChange={(v) => onChange({ italic: v })} />
-      <SliderField label="Shadow" value={layer.shadowBlur} defaultValue={28} min={0} max={80} step={1} display={`${layer.shadowBlur}px`} onChange={(v) => onChange({ shadowBlur: v })} />
+      <SliderField label="Shadow" value={layer.shadowBlur} defaultValue={28} min={0} max={160} step={1} hardMin={0} display={`${layer.shadowBlur}px`} onChange={(v) => onChange({ shadowBlur: v })} />
       <MotionControls
         motion={layer.motion}
         amount={layer.motionAmount}
@@ -1049,7 +1155,7 @@ function KineticInspector({
             <span className="field-val">{layer.cycles}×</span>
           </div>
           <div className="seg-group">
-            {[1, 2, 3, 4].map((c) => (
+            {[1, 2, 4, 8].map((c) => (
               <button
                 key={c}
                 className={`seg-btn ${layer.cycles === c ? 'active' : ''}`}
@@ -1060,48 +1166,61 @@ function KineticInspector({
             ))}
           </div>
         </div>
+        <SliderField
+          label="Speed Cycles"
+          value={layer.cycles}
+          defaultValue={1}
+          min={1}
+          max={12}
+          step={1}
+          hardMin={1}
+          display={`${Math.round(layer.cycles)}×`}
+          onChange={(v) => onChange({ cycles: Math.max(1, Math.round(v)) })}
+        />
 
         {(layer.style === 'marquee' || layer.style === 'radial-ring' || layer.style === 'arch-wall') && (
           <SliderField
             label={layer.style === 'marquee' ? 'Rows' : layer.style === 'arch-wall' ? 'Arches' : 'Rings'}
             value={layer.rows}
             defaultValue={layer.style === 'marquee' ? 7 : layer.style === 'arch-wall' ? 6 : 2}
-            min={layer.style === 'marquee' || layer.style === 'arch-wall' ? 3 : 1}
-            max={layer.style === 'marquee' ? 12 : layer.style === 'arch-wall' ? 9 : 3}
+            min={layer.style === 'marquee' ? 3 : layer.style === 'arch-wall' ? 2 : 1}
+            max={layer.style === 'marquee' ? 20 : layer.style === 'arch-wall' ? 14 : 6}
             step={1}
+            hardMin={1}
             display={`${Math.round(layer.rows)}`}
             onChange={(v) => onChange({ rows: v })}
           />
         )}
 
-        <SliderField label="Scale" value={layer.scale} defaultValue={1} min={0.4} max={2.0} onChange={(v) => onChange({ scale: v })} />
+        <SliderField label="Scale" value={layer.scale} defaultValue={1} min={0.2} max={3.5} hardMin={0.05} onChange={(v) => onChange({ scale: v })} />
         <SliderField
           label="Angle"
           value={layer.angle}
           defaultValue={layer.style === 'marquee' ? -8 : 0}
-          min={-45}
-          max={45}
+          min={-180}
+          max={180}
           step={1}
           display={`${layer.angle}°`}
           onChange={(v) => onChange({ angle: v })}
         />
-        <SliderField label="Spacing" value={layer.spacing} defaultValue={0.45} min={0.05} max={1.4} onChange={(v) => onChange({ spacing: v })} />
+        <SliderField label="Spacing" value={layer.spacing} defaultValue={0.45} min={0.02} max={2.5} hardMin={0.01} onChange={(v) => onChange({ spacing: v })} />
         {layer.style === 'marquee' && (
-          <SliderField label="Wave Bend" value={layer.warp} defaultValue={0.25} min={0} max={1} onChange={(v) => onChange({ warp: v })} />
+          <SliderField label="Wave Bend" value={layer.warp} defaultValue={0.25} min={0} max={2.5} hardMin={0} onChange={(v) => onChange({ warp: v })} />
         )}
         <SliderField
           label="Glow"
           value={layer.glowBlur}
           defaultValue={22}
           min={0}
-          max={80}
+          max={180}
           step={1}
+          hardMin={0}
           display={`${layer.glowBlur}px`}
           onChange={(v) => onChange({ glowBlur: v })}
         />
         <div className="field-grid-2">
-          <SliderField label="Pos X" value={layer.x} defaultValue={0.5} min={0} max={1} display={`${Math.round(layer.x * 100)}%`} onChange={(v) => onChange({ x: v })} />
-          <SliderField label="Pos Y" value={layer.y} defaultValue={0.5} min={0} max={1} display={`${Math.round(layer.y * 100)}%`} onChange={(v) => onChange({ y: v })} />
+          <SliderField label="Pos X" value={layer.x} defaultValue={0.5} min={-0.5} max={1.5} valueScale={100} display={`${Math.round(layer.x * 100)}%`} onChange={(v) => onChange({ x: v })} />
+          <SliderField label="Pos Y" value={layer.y} defaultValue={0.5} min={-0.5} max={1.5} valueScale={100} display={`${Math.round(layer.y * 100)}%`} onChange={(v) => onChange({ y: v })} />
         </div>
 
         <ToggleRow label="Uppercase" checked={layer.uppercase} onChange={(v) => onChange({ uppercase: v })} />
@@ -1140,14 +1259,25 @@ function MotionControls({
       </select>
       {motion !== 'none' && (
         <>
-          <SliderField label="Amount" value={amount} defaultValue={0.28} min={0.05} max={1} display={`${Math.round(amount * 100)}%`} onChange={(v) => onChange(motion, v, cycles)} />
+          <SliderField label="Amount" value={amount} defaultValue={0.28} min={0} max={2} valueScale={100} hardMin={0} display={`${Math.round(amount * 100)}%`} onChange={(v) => onChange(motion, v, cycles)} />
           <div className="seg-group">
-            {[1, 2, 3, 4].map((c) => (
+            {[1, 2, 4, 8].map((c) => (
               <button key={c} className={`seg-btn ${cycles === c ? 'active' : ''}`} onClick={() => onChange(motion, amount, c)}>
                 {c}×
               </button>
             ))}
           </div>
+          <SliderField
+            label="Motion Cycles"
+            value={cycles}
+            defaultValue={1}
+            min={1}
+            max={12}
+            step={1}
+            hardMin={1}
+            display={`${Math.round(cycles)}×`}
+            onChange={(v) => onChange(motion, amount, Math.max(1, Math.round(v)))}
+          />
         </>
       )}
     </div>

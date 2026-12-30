@@ -4,12 +4,13 @@ import {
   Copy,
   Eye,
   EyeOff,
+  GripVertical,
   Lock,
   Plus,
   Trash2,
   Unlock,
 } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { WORSHIP_PRESETS } from '../data/presets';
 import { SHADER_META } from '../engine/shaders';
 import type {
@@ -33,6 +34,7 @@ interface LeftSidebarProps {
   onToggleVisible: (id: string) => void;
   onToggleLock: (id: string) => void;
   onMoveLayer: (id: string, direction: 'up' | 'down') => void;
+  onReorderLayer: (id: string, toIndex: number) => void;
   onDuplicateLayer: (id: string) => void;
   onDeleteLayer: (id: string) => void;
   onClearLayers: () => void;
@@ -91,6 +93,7 @@ const PRESET_SPECS = WORSHIP_PRESETS.map((preset) => {
   return {
     id: preset.id,
     name: preset.name,
+    mood: preset.mood,
     thumbnailGradient: preset.thumbnailGradient,
     spec: `${built.duration}s · ${built.layers.length}L`,
   };
@@ -106,6 +109,7 @@ export function LeftSidebar({
   onToggleVisible,
   onToggleLock,
   onMoveLayer,
+  onReorderLayer,
   onDuplicateLayer,
   onDeleteLayer,
   onClearLayers,
@@ -117,11 +121,110 @@ export function LeftSidebar({
   onUploadImage,
 }: LeftSidebarProps) {
   const [hoveredTarget, setHoveredTarget] = useState<PreviewTarget | null>(null);
+  const [dragState, setDragState] = useState<{
+    dragId: string;
+    fromRevIdx: number;
+    insertRevIdx: number;
+  } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const dragMetaRef = useRef<{
+    dragId: string;
+    fromRevIdx: number;
+    startY: number;
+    active: boolean;
+    insertRevIdx: number;
+  } | null>(null);
 
   const displayLayers = [...layers].reverse();
 
   const clearHover = () => setHoveredTarget(null);
+
+  const layersLenRef = useRef(layers.length);
+  layersLenRef.current = layers.length;
+  const reorderRef = useRef(onReorderLayer);
+  reorderRef.current = onReorderLayer;
+
+  useEffect(() => {
+    const computeInsertIdx = (clientY: number): number => {
+      const container = listRef.current;
+      if (!container) return 0;
+      const rows = Array.from(container.querySelectorAll<HTMLElement>('[data-layer-rev]'));
+      for (let i = 0; i < rows.length; i++) {
+        const rect = rows[i].getBoundingClientRect();
+        if (clientY < rect.top + rect.height / 2) {
+          return i;
+        }
+      }
+      return rows.length;
+    };
+
+    const finishDrag = (commit: boolean) => {
+      const meta = dragMetaRef.current;
+      if (!meta) return;
+      dragMetaRef.current = null;
+      document.body.classList.remove('layer-reordering');
+      setDragState(null);
+      if (commit && meta.active) {
+        const adjRevIdx =
+          meta.fromRevIdx < meta.insertRevIdx ? meta.insertRevIdx - 1 : meta.insertRevIdx;
+        if (adjRevIdx !== meta.fromRevIdx) {
+          const targetRealIdx = layersLenRef.current - 1 - adjRevIdx;
+          reorderRef.current(meta.dragId, targetRealIdx);
+        }
+      }
+    };
+
+    const onPointerMove = (e: PointerEvent) => {
+      const meta = dragMetaRef.current;
+      if (!meta) return;
+      if (!meta.active) {
+        if (Math.abs(e.clientY - meta.startY) < 4) return;
+        meta.active = true;
+        document.body.classList.add('layer-reordering');
+      }
+      const nextInsert = computeInsertIdx(e.clientY);
+      meta.insertRevIdx = nextInsert;
+      setDragState({ dragId: meta.dragId, fromRevIdx: meta.fromRevIdx, insertRevIdx: nextInsert });
+    };
+
+    const onPointerUp = () => finishDrag(true);
+    const onPointerCancel = () => finishDrag(false);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && dragMetaRef.current) {
+        e.stopPropagation();
+        finishDrag(false);
+      }
+    };
+
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerCancel);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      document.body.classList.remove('layer-reordering');
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerCancel);
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, []);
+
+  const handleLayerPointerDown = (
+    e: React.PointerEvent<HTMLDivElement>,
+    layerId: string,
+    revIdx: number
+  ) => {
+    if (e.button !== 0 || layers.length < 2) return;
+    if ((e.target as HTMLElement).closest('button')) return;
+    dragMetaRef.current = {
+      dragId: layerId,
+      fromRevIdx: revIdx,
+      startY: e.clientY,
+      active: false,
+      insertRevIdx: revIdx,
+    };
+  };
 
   return (
     <aside
@@ -199,7 +302,7 @@ export function LeftSidebar({
             </div>
           </div>
 
-          <div className="sidebar-scroll">
+          <div className="sidebar-scroll" ref={listRef}>
             {displayLayers.length === 0 ? (
               <div style={{ padding: 20, color: 'var(--ink-3)', fontSize: 12 }}>
                 Empty stack. Choose a look or insert a layer.
@@ -208,16 +311,38 @@ export function LeftSidebar({
               displayLayers.map((layer, revIdx) => {
                 const realIdx = layers.length - 1 - revIdx;
                 const isSelected = layer.id === selectedLayerId;
+                const isDragging = dragState?.dragId === layer.id;
+                const effectiveNoOp =
+                  dragState &&
+                  (dragState.insertRevIdx === dragState.fromRevIdx ||
+                    dragState.insertRevIdx === dragState.fromRevIdx + 1);
+                const dropBefore =
+                  dragState && !effectiveNoOp && dragState.insertRevIdx === revIdx;
+                const dropAfter =
+                  dragState &&
+                  !effectiveNoOp &&
+                  revIdx === displayLayers.length - 1 &&
+                  dragState.insertRevIdx === displayLayers.length;
                 return (
                   <div
                     key={layer.id}
+                    data-layer-rev={revIdx}
                     className={`layer-item ${isSelected ? 'selected' : ''} ${
                       layer.visible ? '' : 'hidden-layer'
-                    }`}
+                    } ${layers.length > 1 ? 'draggable' : ''} ${isDragging ? 'dragging' : ''} ${
+                      dropBefore ? 'drop-before' : ''
+                    } ${dropAfter ? 'drop-after' : ''}`}
+                    onPointerDown={(e) => handleLayerPointerDown(e, layer.id, revIdx)}
                     onClick={() => onSelectLayer(layer.id)}
                   >
-                    <span className="layer-index">
-                      {String(realIdx + 1).padStart(2, '0')}
+                    <span
+                      className="layer-index-slot"
+                      title={layers.length > 1 ? 'Drag to reorder layer' : undefined}
+                    >
+                      <span className="layer-index">
+                        {String(realIdx + 1).padStart(2, '0')}
+                      </span>
+                      <GripVertical size={12} className="layer-grip" aria-hidden="true" />
                     </span>
 
                     <div className="layer-meta">
@@ -322,8 +447,20 @@ export function LeftSidebar({
               <button
                 key={preset.id}
                 className="preset-card"
+                onMouseEnter={(e) => {
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  setHoveredTarget({
+                    kind: 'preset',
+                    id: preset.id,
+                    title: preset.name,
+                    subtitle: preset.mood,
+                    tag: preset.spec,
+                    top: rect.top + rect.height / 2,
+                  });
+                }}
                 onClick={() => {
                   onApplyPreset(preset.id);
+                  clearHover();
                   setTab('layers');
                 }}
               >
@@ -500,7 +637,7 @@ export function LeftSidebar({
         </div>
       )}
 
-      {tab === 'insert' && (
+      {(tab === 'insert' || tab === 'looks') && (
         <ElementPreviewPopover target={hoveredTarget} background={background} />
       )}
     </aside>

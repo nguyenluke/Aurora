@@ -42,7 +42,9 @@ export type ShaderKind =
   | 'light-streaks'
   | 'solar-orb'
   | 'chrome-fold'
-  | 'sky-clouds';
+  | 'sky-clouds'
+  | 'glitter-warp'
+  | 'ember-rain';
 
 export type KineticKind =
   | 'marquee'
@@ -115,17 +117,18 @@ export interface ShaderLayer extends BaseLayer {
   type: 'shader';
   shader: ShaderKind;
   colors: [string, string, string, string];
-  /** Integer number of seamless loop cycles over project duration (1, 2, 3...) */
+  /** Integer number of seamless loop cycles over project duration (1..16) */
   cycles: number;
-  scale: number; // 0.3..3.0
-  intensity: number; // 0.1..2.0
-  softness: number; // 0.0..1.0
+  scale: number; // 0.1..5.0 (typeable beyond)
+  intensity: number; // 0.0..5.0
+  softness: number; // 0.0..2.0
   angle: number; // degrees -180..180
-  originX: number; // 0..1 (normalized)
-  originY: number; // 0..1 (normalized)
-  density: number; // 0.1..1.0 (particles/rays count)
+  originX: number; // normalized (-1.0..2.0, typeable beyond)
+  originY: number; // normalized (-1.0..2.0, typeable beyond)
+  density: number; // 0.05..2.5
   seed: number; // 0..100
   transparent: boolean; // if true, shader outputs alpha so it composites over layers beneath
+  reverse?: boolean; // optional loop direction flip
 }
 
 export interface ShapeLayer extends BaseLayer {
