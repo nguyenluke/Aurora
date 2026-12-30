@@ -1,4 +1,6 @@
+import { resolveBackground } from '../data/presets';
 import type {
+  BackgroundConfig,
   BlendMode,
   ImageLayer,
   Layer,
@@ -167,9 +169,9 @@ export class AuroraCompositor {
     ctx.globalAlpha = 1;
     ctx.filter = 'none';
 
-    // Base background
-    ctx.fillStyle = project.backgroundColor || '#060b16';
-    ctx.fillRect(0, 0, width, height);
+    // Base custom background (solid / linear / radial / 4-point mesh)
+    const bg = resolveBackground(project);
+    this.drawBackground(ctx, bg, width, height);
 
     // Optional color grade filter applies to scene layers (keep crisp overlays clean)
     const { brightness, contrast, saturation } = project.fx;
@@ -185,8 +187,7 @@ export class AuroraCompositor {
         sctx.save();
         sctx.globalCompositeOperation = 'source-over';
         sctx.globalAlpha = 1;
-        sctx.fillStyle = project.backgroundColor || '#060b16';
-        sctx.fillRect(0, 0, width, height);
+        this.drawBackground(sctx, bg, width, height);
         this.drawLayers(sctx, project.layers, width, height, unit, t, shaderScale);
         sctx.restore();
 
@@ -210,6 +211,69 @@ export class AuroraCompositor {
     }
 
     ctx.restore();
+  }
+
+  private drawBackground(
+    ctx: CanvasRenderingContext2D,
+    bg: BackgroundConfig,
+    width: number,
+    height: number
+  ): void {
+    if (bg.mode === 'solid' || (!bg.stops?.length && bg.mode !== 'mesh')) {
+      ctx.fillStyle = bg.solidColor || '#060b16';
+      ctx.fillRect(0, 0, width, height);
+      return;
+    }
+
+    const sortedStops = [...bg.stops].sort((a, b) => a.position - b.position);
+
+    if (bg.mode === 'linear') {
+      const rad = ((bg.angle - 90) * Math.PI) / 180;
+      const halfDiag = Math.sqrt(width * width + height * height) * 0.5;
+      const cx = width * 0.5;
+      const cy = height * 0.5;
+      const grad = ctx.createLinearGradient(
+        cx - Math.cos(rad) * halfDiag,
+        cy - Math.sin(rad) * halfDiag,
+        cx + Math.cos(rad) * halfDiag,
+        cy + Math.sin(rad) * halfDiag
+      );
+      sortedStops.forEach((s) => grad.addColorStop(clamp(s.position / 100, 0, 1), s.color));
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, width, height);
+      return;
+    }
+
+    if (bg.mode === 'radial') {
+      const cx = bg.centerX * width;
+      const cy = bg.centerY * height;
+      const r = Math.max(width, height) * clamp(bg.radius, 0.2, 2.0) * 0.65;
+      const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+      sortedStops.forEach((s) => grad.addColorStop(clamp(s.position / 100, 0, 1), s.color));
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, width, height);
+      return;
+    }
+
+    // 4-point smooth organic mesh background
+    const [c0, c1, c2, c3] = bg.meshColors;
+    const spread = Math.max(width, height) * (0.55 + bg.meshSoftness * 0.55);
+    ctx.fillStyle = c0 || bg.solidColor || '#060b16';
+    ctx.fillRect(0, 0, width, height);
+
+    const lobes: [number, number, string][] = [
+      [0.18, 0.22, c1],
+      [0.82, 0.28, c2],
+      [0.52, 0.85, c3],
+      [0.16, 0.82, c0],
+    ];
+    for (const [lx, ly, color] of lobes) {
+      const grad = ctx.createRadialGradient(lx * width, ly * height, 0, lx * width, ly * height, spread);
+      grad.addColorStop(0, color);
+      grad.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, width, height);
+    }
   }
 
   private ensureScratch(width: number, height: number): void {
@@ -317,6 +381,91 @@ export class AuroraCompositor {
           ctx.closePath();
           break;
         }
+        case 'double-arch': {
+          const gap = w * 0.08;
+          const aw = (w - gap) / 2;
+          const r = Math.min(aw / 2, hh * 0.92);
+          for (const side of [-1, 1]) {
+            const cx = side * (aw / 2 + gap / 2);
+            ctx.moveTo(cx - aw / 2, hh);
+            ctx.lineTo(cx - aw / 2, -hh + r);
+            ctx.arc(cx, -hh + r, r, Math.PI, 0, false);
+            ctx.lineTo(cx + aw / 2, hh);
+            ctx.closePath();
+          }
+          break;
+        }
+        case 'triangle': {
+          ctx.moveTo(0, -hh);
+          ctx.lineTo(hw, hh);
+          ctx.lineTo(-hw, hh);
+          ctx.closePath();
+          break;
+        }
+        case 'hexagon': {
+          const r = Math.min(hw, hh);
+          for (let i = 0; i < 6; i++) {
+            const ang = (i / 6) * TAU - Math.PI / 2;
+            const px = Math.cos(ang) * r;
+            const py = Math.sin(ang) * r;
+            if (i === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.closePath();
+          break;
+        }
+        case 'corner-brackets': {
+          const len = Math.min(w, h) * 0.16;
+          // Top-left
+          ctx.moveTo(-hw, -hh + len);
+          ctx.lineTo(-hw, -hh);
+          ctx.lineTo(-hw + len, -hh);
+          // Top-right
+          ctx.moveTo(hw - len, -hh);
+          ctx.lineTo(hw, -hh);
+          ctx.lineTo(hw, -hh + len);
+          // Bottom-right
+          ctx.moveTo(hw, hh - len);
+          ctx.lineTo(hw, hh);
+          ctx.lineTo(hw - len, hh);
+          // Bottom-left
+          ctx.moveTo(-hw + len, hh);
+          ctx.lineTo(-hw, hh);
+          ctx.lineTo(-hw, hh - len);
+          break;
+        }
+        case 'wave-divider': {
+          ctx.moveTo(-hw, hh);
+          ctx.lineTo(-hw, -hh * 0.15);
+          ctx.bezierCurveTo(-hw * 0.35, -hh * 0.95, hw * 0.35, hh * 0.45, hw, -hh * 0.3);
+          ctx.lineTo(hw, hh);
+          ctx.closePath();
+          break;
+        }
+        case 'crown': {
+          ctx.moveTo(-hw, hh);
+          ctx.lineTo(-hw, -hh * 0.25);
+          ctx.lineTo(-hw * 0.48, hh * 0.2);
+          ctx.lineTo(0, -hh);
+          ctx.lineTo(hw * 0.48, hh * 0.2);
+          ctx.lineTo(hw, -hh * 0.25);
+          ctx.lineTo(hw, hh);
+          ctx.closePath();
+          break;
+        }
+        case 'dove': {
+          // Minimalist graceful geometric sanctuary dove silhouette
+          ctx.moveTo(-hw * 0.92, hh * 0.12);
+          ctx.quadraticCurveTo(-hw * 0.42, -hh * 0.85, hw * 0.05, -hh * 0.3);
+          ctx.quadraticCurveTo(hw * 0.38, -hh * 0.95, hw * 0.86, -hh * 0.72);
+          ctx.quadraticCurveTo(hw * 0.48, -hh * 0.18, hw * 0.32, hh * 0.02);
+          ctx.quadraticCurveTo(hw * 0.72, -hh * 0.05, hw * 0.92, hh * 0.22);
+          ctx.quadraticCurveTo(hw * 0.45, hh * 0.28, hw * 0.18, hh * 0.26);
+          ctx.quadraticCurveTo(-hw * 0.12, hh * 0.78, -hw * 0.78, hh * 0.88);
+          ctx.quadraticCurveTo(-hw * 0.42, hh * 0.42, -hw * 0.92, hh * 0.12);
+          ctx.closePath();
+          break;
+        }
         case 'cross': {
           const barW = Math.max(4, w * 0.24);
           const barH = Math.max(4, h * 0.14);
@@ -391,10 +540,10 @@ export class AuroraCompositor {
 
     buildPath();
 
-    if (layer.shape === 'sunburst') {
+    if (layer.shape === 'sunburst' || layer.shape === 'corner-brackets') {
       ctx.strokeStyle = layer.strokeWidth > 0 ? layer.strokeColor : layer.fillColor;
-      ctx.lineWidth = Math.max(1.5, layer.strokeWidth > 0 ? layer.strokeWidth : 2) * unit;
-      ctx.lineCap = 'round';
+      ctx.lineWidth = Math.max(1.5, layer.strokeWidth > 0 ? layer.strokeWidth : 2.5) * unit;
+      ctx.lineCap = 'square';
       ctx.stroke();
       return;
     }

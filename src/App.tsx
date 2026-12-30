@@ -11,12 +11,16 @@ import {
   buildProjectFromPreset,
   createDefaultProject,
   createImageLayer,
+  createLowerThirdLayer,
+  createScriptureLayer,
   createShaderLayer,
   createShapeLayer,
   createTextLayer,
+  resolveBackground,
 } from './data/presets';
 import { AuroraCompositor } from './engine/compositor';
 import type {
+  BackgroundConfig,
   GlobalFX,
   ImageLayer,
   Layer,
@@ -310,12 +314,31 @@ export default function App() {
     [commitProject, notify]
   );
 
-  const addText = useCallback(() => {
-    const layer = createTextLayer();
-    commitProject((prev) => ({ ...prev, layers: [...prev.layers, layer] }));
-    setSelectedLayerId(layer.id);
-    notify('Inserted title');
-  }, [commitProject, notify]);
+  const addText = useCallback(
+    (variant: 'title' | 'scripture' | 'lower-third' = 'title') => {
+      const layer =
+        variant === 'scripture'
+          ? createScriptureLayer()
+          : variant === 'lower-third'
+          ? createLowerThirdLayer()
+          : createTextLayer();
+      commitProject((prev) => ({ ...prev, layers: [...prev.layers, layer] }));
+      setSelectedLayerId(layer.id);
+      notify(`Inserted ${layer.name}`);
+    },
+    [commitProject, notify]
+  );
+
+  const updateBackground = useCallback(
+    (background: BackgroundConfig) => {
+      commitProject((prev) => ({
+        ...prev,
+        background,
+        backgroundColor: background.solidColor,
+      }));
+    },
+    [commitProject]
+  );
 
   const uploadImage = useCallback(
     async (file: File) => {
@@ -530,6 +553,7 @@ export default function App() {
       <main className="studio-workspace">
         <LeftSidebar
           layers={project.layers}
+          background={resolveBackground(project)}
           selectedLayerId={selectedLayerId}
           onSelectLayer={setSelectedLayerId}
           onToggleVisible={toggleVisible}
@@ -577,7 +601,9 @@ export default function App() {
           project={project}
           selectedLayer={selectedLayer}
           onUpdateLayer={updateLayer}
+          onDeleteLayer={deleteLayer}
           onUpdateProject={updateProjectPatch}
+          onUpdateBackground={updateBackground}
           onUpdateFX={updateFX}
           onUpdateLyric={updateLyric}
           onReplaceImage={replaceImage}

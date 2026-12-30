@@ -1,14 +1,16 @@
-import { RefreshCw, Upload } from 'lucide-react';
+import { RefreshCw, Trash2, Upload } from 'lucide-react';
 import { useRef } from 'react';
 import {
   BLEND_MODES,
   BUNDLED_FONTS,
   LYRIC_SAMPLES,
   MOTION_PRESETS,
+  resolveBackground,
   WORSHIP_PALETTES,
 } from '../data/presets';
 import { SHADER_META } from '../engine/shaders';
 import type {
+  BackgroundConfig,
   GlobalFX,
   ImageLayer,
   Layer,
@@ -21,12 +23,15 @@ import type {
   ShapeLayer,
   TextLayer,
 } from '../types/project';
+import { BackgroundDesigner } from './BackgroundDesigner';
 
 interface RightInspectorProps {
   project: Project;
   selectedLayer: Layer | null;
   onUpdateLayer: (id: string, patch: Partial<Layer>) => void;
+  onDeleteLayer: (id: string) => void;
   onUpdateProject: (patch: Partial<Project>) => void;
+  onUpdateBackground: (bg: BackgroundConfig) => void;
   onUpdateFX: (patch: Partial<GlobalFX>) => void;
   onUpdateLyric: (patch: Partial<LyricOverlayConfig>) => void;
   onReplaceImage: (layerId: string, file: File) => void;
@@ -91,7 +96,9 @@ export function RightInspector({
   project,
   selectedLayer,
   onUpdateLayer,
+  onDeleteLayer,
   onUpdateProject,
+  onUpdateBackground,
   onUpdateFX,
   onUpdateLyric,
   onReplaceImage,
@@ -101,12 +108,32 @@ export function RightInspector({
   return (
     <aside className="sidebar sidebar-right">
       <div className="sidebar-header-row" style={{ height: 36 }}>
-        <span className="section-label" style={{ color: 'var(--ink)' }}>
+        <span
+          className="section-label"
+          style={{
+            color: 'var(--ink)',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap',
+          }}
+        >
           {selectedLayer ? selectedLayer.name : 'Scene'}
         </span>
-        <span style={{ fontFamily: 'var(--font-mono)', fontSize: 10, color: 'var(--signal)', textTransform: 'uppercase' }}>
-          {selectedLayer ? selectedLayer.type : `${project.width}×${project.height}`}
-        </span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+          <span style={{ fontFamily: 'var(--font-mono)', fontSize: 10, color: 'var(--signal)', textTransform: 'uppercase' }}>
+            {selectedLayer ? selectedLayer.type : `${project.width}×${project.height}`}
+          </span>
+          {selectedLayer && (
+            <button
+              className="btn btn-ghost btn-icon-sm layer-delete-btn"
+              onClick={() => onDeleteLayer(selectedLayer.id)}
+              title="Delete layer"
+              aria-label="Delete selected layer"
+            >
+              <Trash2 size={12} />
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="sidebar-scroll">
@@ -281,7 +308,7 @@ export function RightInspector({
         ) : (
           <>
             <div className="section-index-head">
-              <span className="section-label">Canvas</span>
+              <span className="section-label">Background &amp; Canvas</span>
               <span className="section-index-num">01</span>
             </div>
             <div className="inspector-section">
@@ -317,18 +344,11 @@ export function RightInspector({
                   />
                 </div>
               </div>
-              <div className="field-row">
-                <div className="field-label-line">
-                  <span>Base Color</span>
-                  <span className="field-val">{project.backgroundColor.toUpperCase()}</span>
-                </div>
-                <input
-                  type="color"
-                  className="studio-color"
-                  value={project.backgroundColor}
-                  onChange={(e) => onUpdateProject({ backgroundColor: e.target.value })}
-                />
-              </div>
+
+              <BackgroundDesigner
+                background={resolveBackground(project)}
+                onChange={onUpdateBackground}
+              />
             </div>
 
             <div className="section-index-head">
@@ -519,20 +539,31 @@ function ShaderInspector({
       </div>
 
       <div className="inspector-section">
-        <span className="section-label">Palette</span>
-        <div className="color-row">
+        <span className="section-label">Palette (Custom Hex)</span>
+        <div className="field-grid-2">
           {layer.colors.map((hex, idx) => (
-            <div className="color-swatch-box" key={idx}>
+            <div className="color-hex-row" key={idx}>
               <input
                 type="color"
                 className="studio-color"
+                style={{ width: 26, height: 22, flexShrink: 0 }}
                 value={hex}
                 onChange={(e) => updateColor(idx, e.target.value)}
                 aria-label={`Color stop ${idx + 1}`}
               />
-              <span style={{ fontFamily: 'var(--font-mono)', fontSize: 9, color: 'var(--ink-3)' }}>
-                {idx === 0 ? 'C0' : idx === 3 ? 'C3' : `C${idx}`}
-              </span>
+              <input
+                type="text"
+                className="studio-input mono-input"
+                style={{ padding: '3px 5px', fontSize: 10.5 }}
+                value={hex.toUpperCase()}
+                maxLength={7}
+                onChange={(e) => {
+                  if (/^#[0-9a-fA-F]{6}$/.test(e.target.value)) {
+                    updateColor(idx, e.target.value);
+                  }
+                }}
+                aria-label={`Color stop ${idx + 1} hex`}
+              />
             </div>
           ))}
         </div>
@@ -637,12 +668,19 @@ function ShapeInspector({
           onChange={(e) => onChange({ shape: e.target.value as ShapeKind })}
         >
           <option value="arch">Sanctuary Arch</option>
+          <option value="double-arch">Twin Arches</option>
           <option value="cross">Cross Motif</option>
+          <option value="dove">Geometric Dove</option>
+          <option value="crown">Crown Motif</option>
           <option value="ring">Halo Ring</option>
           <option value="circle">Glow Orb</option>
           <option value="rounded-rect">Frame Box</option>
+          <option value="corner-brackets">Corner Brackets</option>
+          <option value="hexagon">Hexagon Frame</option>
+          <option value="triangle">Sacred Triangle</option>
           <option value="diamond">Diamond</option>
           <option value="sunburst">Radial Lines</option>
+          <option value="wave-divider">Horizon Wave</option>
           <option value="svg-path">Custom SVG Path</option>
         </select>
 

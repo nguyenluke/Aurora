@@ -1,4 +1,5 @@
 import type {
+  BackgroundConfig,
   BlendMode,
   GlobalFX,
   ImageLayer,
@@ -13,6 +14,151 @@ import type {
   TextLayer,
 } from '../types/project';
 import { createId } from '../utils/id';
+
+export function createDefaultBackground(solidColor = '#060b16'): BackgroundConfig {
+  return {
+    mode: 'solid',
+    solidColor,
+    stops: [
+      { id: 'bg_s0', color: solidColor, position: 0 },
+      { id: 'bg_s1', color: '#13283d', position: 52 },
+      { id: 'bg_s2', color: '#0c1824', position: 100 },
+    ],
+    angle: 135,
+    centerX: 0.5,
+    centerY: 0.42,
+    radius: 0.95,
+    meshColors: ['#060b16', '#0d3b4c', '#18304d', '#09111f'],
+    meshSoftness: 0.72,
+  };
+}
+
+export function resolveBackground(project: Project): BackgroundConfig {
+  if (project.background) return project.background;
+  return createDefaultBackground(project.backgroundColor || '#060b16');
+}
+
+export const BACKGROUND_GRADIENT_SWATCHES: {
+  name: string;
+  config: Partial<BackgroundConfig>;
+}[] = [
+  {
+    name: 'Midnight Teal',
+    config: {
+      mode: 'radial',
+      centerX: 0.5,
+      centerY: 0.2,
+      radius: 1.0,
+      stops: [
+        { id: 'g1', color: '#0f3644', position: 0 },
+        { id: 'g2', color: '#081826', position: 55 },
+        { id: 'g3', color: '#04080e', position: 100 },
+      ],
+    },
+  },
+  {
+    name: 'Warm Obsidian',
+    config: {
+      mode: 'linear',
+      angle: 160,
+      stops: [
+        { id: 'w1', color: '#1c120b', position: 0 },
+        { id: 'w2', color: '#0f0c09', position: 55 },
+        { id: 'w3', color: '#070605', position: 100 },
+      ],
+    },
+  },
+  {
+    name: 'Dusk Indigo',
+    config: {
+      mode: 'mesh',
+      meshColors: ['#090814', '#261b47', '#132a47', '#080c18'],
+      meshSoftness: 0.78,
+    },
+  },
+  {
+    name: 'Ember Horizon',
+    config: {
+      mode: 'linear',
+      angle: 180,
+      stops: [
+        { id: 'e1', color: '#0c0809', position: 0 },
+        { id: 'e2', color: '#2b1210', position: 62 },
+        { id: 'e3', color: '#592313', position: 100 },
+      ],
+    },
+  },
+  {
+    name: 'Graphite Matte',
+    config: {
+      mode: 'radial',
+      centerX: 0.5,
+      centerY: 0.45,
+      radius: 1.15,
+      stops: [
+        { id: 'm1', color: '#23262c', position: 0 },
+        { id: 'm2', color: '#111317', position: 60 },
+        { id: 'm3', color: '#08090b', position: 100 },
+      ],
+    },
+  },
+  {
+    name: 'Sanctuary Olive',
+    config: {
+      mode: 'mesh',
+      meshColors: ['#070d0a', '#183326', '#102421', '#050807'],
+      meshSoftness: 0.74,
+    },
+  },
+];
+
+function hslToHex(h: number, s: number, l: number): string {
+  const hue = ((h % 360) + 360) % 360;
+  const sat = Math.max(0, Math.min(1, s));
+  const lig = Math.max(0, Math.min(1, l));
+  const c = (1 - Math.abs(2 * lig - 1)) * sat;
+  const x = c * (1 - Math.abs(((hue / 60) % 2) - 1));
+  const m = lig - c / 2;
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  if (hue < 60) [r, g, b] = [c, x, 0];
+  else if (hue < 120) [r, g, b] = [x, c, 0];
+  else if (hue < 180) [r, g, b] = [0, c, x];
+  else if (hue < 240) [r, g, b] = [0, x, c];
+  else if (hue < 300) [r, g, b] = [x, 0, c];
+  else [r, g, b] = [c, 0, x];
+  const toHex = (v: number) =>
+    Math.round((v + m) * 255)
+      .toString(16)
+      .padStart(2, '0');
+  return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
+}
+
+/** Generates a dark stage-ready worship background harmony (high white-lyric legibility). */
+export function generateDarkBackgroundHarmony(mode: BackgroundConfig['mode']): BackgroundConfig {
+  const baseHue = Math.floor(Math.random() * 360);
+  const spread = 24 + Math.floor(Math.random() * 55);
+  const c0 = hslToHex(baseHue, 0.42, 0.05);
+  const c1 = hslToHex(baseHue + spread * 0.6, 0.52, 0.14);
+  const c2 = hslToHex(baseHue + spread, 0.55, 0.2);
+  const c3 = hslToHex(baseHue - spread * 0.4, 0.4, 0.09);
+  return {
+    mode,
+    solidColor: c1,
+    stops: [
+      { id: createId('stop'), color: c0, position: 0 },
+      { id: createId('stop'), color: c2, position: 55 },
+      { id: createId('stop'), color: c3, position: 100 },
+    ],
+    angle: Math.floor(Math.random() * 360),
+    centerX: +(0.25 + Math.random() * 0.5).toFixed(2),
+    centerY: +(0.2 + Math.random() * 0.5).toFixed(2),
+    radius: +(0.75 + Math.random() * 0.55).toFixed(2),
+    meshColors: [c0, c1, c2, c3],
+    meshSoftness: 0.72,
+  };
+}
 
 export const RESOLUTION_PRESETS = [
   { id: 'fhd', label: 'Full HD 1080p', short: '1080p', width: 1920, height: 1080, aspect: '16:9' },
@@ -207,6 +353,57 @@ export function createShaderLayer(
       blendMode: 'screen',
       opacity: 0.5,
     },
+    starfield: {
+      name: 'Deep Starfield',
+      colors: ['#03050a', '#93c5fd', '#f8fafc', '#fef3c7'],
+      originX: 0.5,
+      originY: 0.5,
+      softness: 0.65,
+      intensity: 1.05,
+      scale: 1.0,
+      density: 0.58,
+      transparent: true,
+      blendMode: 'screen',
+      opacity: 0.82,
+    },
+    rings: {
+      name: 'Ripple Rings',
+      colors: ['#060912', '#1d4ed8', '#38bdf8', '#e0f2fe'],
+      originX: 0.5,
+      originY: 0.5,
+      softness: 0.48,
+      intensity: 0.9,
+      scale: 1.15,
+      density: 0.5,
+      transparent: true,
+      blendMode: 'screen',
+      opacity: 0.6,
+    },
+    mesh: {
+      name: 'Prism Mesh',
+      colors: ['#070709', '#1e3a5f', '#d97736', '#fde68a'],
+      originX: 0.5,
+      originY: 0.5,
+      softness: 0.62,
+      intensity: 0.95,
+      scale: 1.1,
+      density: 0.55,
+      angle: 12,
+      transparent: false,
+      blendMode: 'normal',
+    },
+    horizon: {
+      name: 'Horizon Bloom',
+      colors: ['#070b14', '#1d3b5c', '#c88435', '#ffe8b5'],
+      originX: 0.5,
+      originY: 0.56,
+      softness: 0.58,
+      intensity: 1.0,
+      scale: 1.0,
+      density: 0.55,
+      transparent: false,
+      blendMode: 'normal',
+    },
   };
 
   const preset = defaultMeta[shader];
@@ -244,47 +441,128 @@ export function createShapeLayer(
   overrides: Partial<ShapeLayer> = {}
 ): ShapeLayer {
   const names: Record<ShapeKind, string> = {
-    circle: 'Soft Glow Orb',
-    ring: 'Minimalist Ring',
+    circle: 'Glow Orb',
+    ring: 'Halo Ring',
     arch: 'Sanctuary Arch',
+    'double-arch': 'Twin Arches',
     cross: 'Cross Motif',
-    'rounded-rect': 'Glass Frame',
-    diamond: 'Sacred Diamond',
-    sunburst: 'Geometric Rays',
+    'rounded-rect': 'Frame Box',
+    diamond: 'Diamond',
+    triangle: 'Sacred Triangle',
+    hexagon: 'Hexagon Frame',
+    sunburst: 'Radial Lines',
+    'corner-brackets': 'Corner Brackets',
+    'wave-divider': 'Horizon Wave',
+    crown: 'Crown Motif',
+    dove: 'Geometric Dove',
     'svg-path': 'Custom SVG Path',
   };
 
-  const isStrokeDefault = shape === 'ring' || shape === 'arch' || shape === 'rounded-rect';
+  const isStrokeDefault =
+    shape === 'ring' ||
+    shape === 'arch' ||
+    shape === 'double-arch' ||
+    shape === 'rounded-rect' ||
+    shape === 'hexagon' ||
+    shape === 'triangle' ||
+    shape === 'corner-brackets' ||
+    shape === 'crown';
+
   return {
     id: createId('shape'),
     type: 'shape',
     name: names[shape],
     visible: true,
     locked: false,
-    opacity: shape === 'ring' || shape === 'arch' ? 0.52 : shape === 'cross' ? 0.4 : 0.35,
+    opacity:
+      shape === 'ring' || shape === 'arch' || shape === 'double-arch' || shape === 'corner-brackets'
+        ? 0.52
+        : shape === 'cross' || shape === 'dove'
+        ? 0.45
+        : 0.36,
     blendMode: shape === 'circle' || shape === 'sunburst' ? 'screen' : 'normal',
     shape,
     x: 0.5,
-    y: 0.5,
-    width: shape === 'arch' ? 0.24 : shape === 'cross' ? 0.14 : 0.28,
-    height: shape === 'arch' ? 0.68 : shape === 'cross' ? 0.38 : 0.5,
+    y: shape === 'wave-divider' ? 0.82 : 0.5,
+    width:
+      shape === 'arch'
+        ? 0.24
+        : shape === 'double-arch'
+        ? 0.42
+        : shape === 'cross'
+        ? 0.14
+        : shape === 'corner-brackets'
+        ? 0.78
+        : shape === 'wave-divider'
+        ? 1.04
+        : shape === 'dove'
+        ? 0.22
+        : shape === 'crown'
+        ? 0.22
+        : 0.28,
+    height:
+      shape === 'arch' || shape === 'double-arch'
+        ? 0.68
+        : shape === 'cross'
+        ? 0.38
+        : shape === 'corner-brackets'
+        ? 0.76
+        : shape === 'wave-divider'
+        ? 0.28
+        : shape === 'crown'
+        ? 0.22
+        : shape === 'dove'
+        ? 0.28
+        : 0.5,
     rotation: 0,
-    fillType: isStrokeDefault ? 'none' : 'radial',
+    fillType: isStrokeDefault ? 'none' : shape === 'dove' || shape === 'wave-divider' ? 'linear' : 'radial',
     fillColor: '#ffffff',
-    fillColor2: '#7dd3fc',
+    fillColor2: shape === 'wave-divider' ? '#0e1726' : '#7dd3fc',
     fillAngle: 135,
     strokeWidth: isStrokeDefault ? 2.5 : 0,
-    strokeColor: '#ffffff',
+    strokeColor: '#ece9e2',
     strokeDashed: false,
     cornerRadius: 24,
-    glowBlur: shape === 'circle' ? 90 : shape === 'cross' ? 32 : 12,
-    glowColor: '#a5f3fc',
+    glowBlur: shape === 'circle' ? 90 : shape === 'cross' || shape === 'dove' ? 28 : 10,
+    glowColor: '#e6b87a',
     svgPath: 'M50 8 L90 50 L50 92 L10 50 Z',
-    motion: shape === 'sunburst' ? 'spin' : 'breathe',
-    motionAmount: shape === 'sunburst' ? 1 : 0.28,
+    motion: shape === 'sunburst' ? 'spin' : shape === 'dove' || shape === 'wave-divider' ? 'float' : 'breathe',
+    motionAmount: shape === 'sunburst' ? 1 : 0.26,
     motionCycles: 1,
     ...overrides,
   };
+}
+
+export function createScriptureLayer(): TextLayer {
+  return createTextLayer({
+    name: 'Scripture Quote',
+    text: '“The Lord is my shepherd,\nI lack nothing.”\n— PSALM 23:1',
+    fontFamily: "'Cormorant Garamond', serif",
+    fontWeight: 500,
+    fontSize: 64,
+    letterSpacing: 0.02,
+    lineHeight: 1.35,
+    italic: true,
+    uppercase: false,
+    opacity: 0.9,
+  });
+}
+
+export function createLowerThirdLayer(): TextLayer {
+  return createTextLayer({
+    name: 'Event Lower Third',
+    text: 'SUNDAY GATHERING · 10:00 AM',
+    fontFamily: "'Plus Jakarta Sans', sans-serif",
+    fontWeight: 600,
+    fontSize: 34,
+    letterSpacing: 0.18,
+    lineHeight: 1.2,
+    align: 'left',
+    x: 0.26,
+    y: 0.86,
+    uppercase: true,
+    opacity: 0.88,
+  });
 }
 
 export function createTextLayer(overrides: Partial<TextLayer> = {}): TextLayer {

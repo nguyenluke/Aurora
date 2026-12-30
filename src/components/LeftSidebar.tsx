@@ -12,12 +12,14 @@ import {
 import { useRef, useState } from 'react';
 import { WORSHIP_PRESETS } from '../data/presets';
 import { SHADER_META } from '../engine/shaders';
-import type { Layer, ShaderKind, ShapeKind } from '../types/project';
+import type { BackgroundConfig, Layer, ShaderKind, ShapeKind } from '../types/project';
+import { ElementPreviewPopover, type PreviewTarget } from './ElementPreviewPopover';
 
 type LeftTab = 'layers' | 'looks' | 'insert';
 
 interface LeftSidebarProps {
   layers: Layer[];
+  background: BackgroundConfig;
   selectedLayerId: string | null;
   onSelectLayer: (id: string | null) => void;
   onToggleVisible: (id: string) => void;
@@ -28,22 +30,39 @@ interface LeftSidebarProps {
   onApplyPreset: (presetId: string) => void;
   onAddShader: (shader: ShaderKind) => void;
   onAddShape: (shape: ShapeKind) => void;
-  onAddText: () => void;
+  onAddText: (variant?: 'title' | 'scripture' | 'lower-third') => void;
   onUploadImage: (file: File) => void;
 }
 
-const SHAPE_ROWS: { kind: ShapeKind; label: string; tag: string }[] = [
-  { kind: 'arch', label: 'Sanctuary Arch', tag: 'VECTOR' },
-  { kind: 'cross', label: 'Cross Motif', tag: 'VECTOR' },
-  { kind: 'ring', label: 'Halo Ring', tag: 'STROKE' },
-  { kind: 'circle', label: 'Glow Orb', tag: 'RADIAL' },
-  { kind: 'rounded-rect', label: 'Frame Box', tag: 'STROKE' },
-  { kind: 'diamond', label: 'Diamond', tag: 'VECTOR' },
-  { kind: 'sunburst', label: 'Radial Lines', tag: 'SPIN' },
-  { kind: 'svg-path', label: 'Custom SVG Path', tag: 'PATH' },
+const SHAPE_ROWS: { kind: ShapeKind; label: string; tag: string; desc: string }[] = [
+  { kind: 'arch', label: 'Sanctuary Arch', tag: 'STROKE', desc: 'Single rounded cathedral window frame' },
+  { kind: 'double-arch', label: 'Twin Arches', tag: 'STROKE', desc: 'Paired symmetrical architectural arches' },
+  { kind: 'cross', label: 'Cross Motif', tag: 'VECTOR', desc: 'Minimalist glowing sanctuary cross' },
+  { kind: 'dove', label: 'Geometric Dove', tag: 'VECTOR', desc: 'Stylized peace dove silhouette' },
+  { kind: 'crown', label: 'Crown Motif', tag: 'STROKE', desc: 'Sharp three-peak crown accent' },
+  { kind: 'ring', label: 'Halo Ring', tag: 'STROKE', desc: 'Clean circular / elliptical ring' },
+  { kind: 'circle', label: 'Glow Orb', tag: 'RADIAL', desc: 'Soft ambient radial light sphere' },
+  { kind: 'rounded-rect', label: 'Frame Box', tag: 'STROKE', desc: 'Rounded border card or outline' },
+  { kind: 'corner-brackets', label: 'Corner Brackets', tag: 'STROKE', desc: 'Editorial 4-corner framing marks' },
+  { kind: 'hexagon', label: 'Hexagon Frame', tag: 'STROKE', desc: 'Modern geometric stage border' },
+  { kind: 'triangle', label: 'Sacred Triangle', tag: 'STROKE', desc: 'Balanced pyramid / prism outline' },
+  { kind: 'diamond', label: 'Diamond', tag: 'VECTOR', desc: 'Centered geometric focal accent' },
+  { kind: 'sunburst', label: 'Radial Lines', tag: 'SPIN', desc: 'Rotating geometric sunburst lines' },
+  { kind: 'wave-divider', label: 'Horizon Wave', tag: 'VECTOR', desc: 'Soft lower curved stage divider' },
+  { kind: 'svg-path', label: 'Custom SVG Path', tag: 'PATH', desc: 'Paste any custom 0–100 SVG path' },
 ];
 
-// Real layer/duration numbers computed directly from preset definitions
+const TEXT_ROWS: {
+  id: 'title' | 'scripture' | 'lower-third';
+  label: string;
+  tag: string;
+  desc: string;
+}[] = [
+  { id: 'title', label: 'Title / Wordmark', tag: 'SERIF', desc: 'Centered tracked Cinzel display title' },
+  { id: 'scripture', label: 'Scripture Quote', tag: 'ITALIC', desc: 'Multi-line italic Cormorant verse block' },
+  { id: 'lower-third', label: 'Event Lower Third', tag: 'BAR', desc: 'Compact bottom-left gathering label' },
+];
+
 const PRESET_SPECS = WORSHIP_PRESETS.map((preset) => {
   const built = preset.build();
   return {
@@ -56,6 +75,7 @@ const PRESET_SPECS = WORSHIP_PRESETS.map((preset) => {
 
 export function LeftSidebar({
   layers,
+  background,
   selectedLayerId,
   onSelectLayer,
   onToggleVisible,
@@ -70,16 +90,25 @@ export function LeftSidebar({
   onUploadImage,
 }: LeftSidebarProps) {
   const [tab, setTab] = useState<LeftTab>('layers');
+  const [hoveredTarget, setHoveredTarget] = useState<PreviewTarget | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const displayLayers = [...layers].reverse();
 
+  const clearHover = () => setHoveredTarget(null);
+
   return (
-    <aside className="sidebar sidebar-left">
+    <aside
+      className="sidebar sidebar-left"
+      onMouseLeave={clearHover}
+    >
       <div className="sidebar-tabs" role="tablist">
         <button
           className={`tab-btn ${tab === 'layers' ? 'active' : ''}`}
-          onClick={() => setTab('layers')}
+          onClick={() => {
+            setTab('layers');
+            clearHover();
+          }}
           role="tab"
           aria-selected={tab === 'layers'}
         >
@@ -87,7 +116,10 @@ export function LeftSidebar({
         </button>
         <button
           className={`tab-btn ${tab === 'looks' ? 'active' : ''}`}
-          onClick={() => setTab('looks')}
+          onClick={() => {
+            setTab('looks');
+            clearHover();
+          }}
           role="tab"
           aria-selected={tab === 'looks'}
         >
@@ -117,7 +149,7 @@ export function LeftSidebar({
                 fontSize: 10,
                 color: selectedLayerId ? 'var(--ink-2)' : 'var(--signal)',
               }}
-              title="Edit scene size, grading, and lyric guides"
+              title="Edit background color, gradient, mesh, grade, and lyric guides"
             >
               SCENE
             </button>
@@ -187,6 +219,14 @@ export function LeftSidebar({
                       >
                         {layer.visible ? <Eye size={11} /> : <EyeOff size={11} />}
                       </button>
+                      <button
+                        className="btn btn-ghost btn-icon-sm layer-delete-btn"
+                        onClick={() => onDeleteLayer(layer.id)}
+                        title={`Delete ${layer.name}`}
+                        aria-label={`Delete ${layer.name}`}
+                      >
+                        <Trash2 size={11} />
+                      </button>
                     </div>
                   </div>
                 );
@@ -208,8 +248,8 @@ export function LeftSidebar({
               style={{ width: 38, padding: 0 }}
               disabled={!selectedLayerId}
               onClick={() => selectedLayerId && onDuplicateLayer(selectedLayerId)}
-              title="Duplicate layer"
-              aria-label="Duplicate layer"
+              title="Duplicate selected layer"
+              aria-label="Duplicate selected layer"
             >
               <Copy size={12} />
             </button>
@@ -218,8 +258,8 @@ export function LeftSidebar({
               style={{ width: 38, padding: 0, border: 'none' }}
               disabled={!selectedLayerId}
               onClick={() => selectedLayerId && onDeleteLayer(selectedLayerId)}
-              title="Delete layer"
-              aria-label="Delete layer"
+              title="Delete selected layer"
+              aria-label="Delete selected layer"
             >
               <Trash2 size={12} />
             </button>
@@ -258,32 +298,45 @@ export function LeftSidebar({
       )}
 
       {tab === 'insert' && (
-        <div className="sidebar-scroll">
+        <div className="sidebar-scroll" onScroll={clearHover}>
           <div className="section-index-head">
-            <span className="section-label">Motion Shaders</span>
+            <span className="section-label">Motion Shaders ({Object.keys(SHADER_META).length})</span>
             <span className="section-index-num">01</span>
           </div>
           <div className="insert-list">
-            {(Object.keys(SHADER_META) as ShaderKind[]).map((kind) => (
-              <button
-                key={kind}
-                className="insert-row"
-                onClick={() => {
-                  onAddShader(kind);
-                  setTab('layers');
-                }}
-                title={SHADER_META[kind].description}
-              >
-                <span>{SHADER_META[kind].label}</span>
-                <span className="insert-row-tag">
-                  {SHADER_META[kind].defaultTransparent ? 'ALPHA' : 'GLSL'}
-                </span>
-              </button>
-            ))}
+            {(Object.keys(SHADER_META) as ShaderKind[]).map((kind) => {
+              const meta = SHADER_META[kind];
+              const tag = meta.defaultTransparent ? 'ALPHA' : 'GLSL';
+              return (
+                <button
+                  key={kind}
+                  className="insert-row"
+                  onMouseEnter={(e) => {
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    setHoveredTarget({
+                      kind: 'shader',
+                      id: kind,
+                      title: meta.label,
+                      subtitle: meta.description,
+                      tag,
+                      top: rect.top + rect.height / 2,
+                    });
+                  }}
+                  onClick={() => {
+                    onAddShader(kind);
+                    clearHover();
+                    setTab('layers');
+                  }}
+                >
+                  <span>{meta.label}</span>
+                  <span className="insert-row-tag">{tag}</span>
+                </button>
+              );
+            })}
           </div>
 
           <div className="section-index-head">
-            <span className="section-label">Vector Shapes</span>
+            <span className="section-label">Vector Shapes ({SHAPE_ROWS.length})</span>
             <span className="section-index-num">02</span>
           </div>
           <div className="insert-list">
@@ -291,8 +344,20 @@ export function LeftSidebar({
               <button
                 key={item.kind}
                 className="insert-row"
+                onMouseEnter={(e) => {
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  setHoveredTarget({
+                    kind: 'shape',
+                    id: item.kind,
+                    title: item.label,
+                    subtitle: item.desc,
+                    tag: item.tag,
+                    top: rect.top + rect.height / 2,
+                  });
+                }}
                 onClick={() => {
                   onAddShape(item.kind);
+                  clearHover();
                   setTab('layers');
                 }}
               >
@@ -307,18 +372,34 @@ export function LeftSidebar({
             <span className="section-index-num">03</span>
           </div>
           <div className="insert-list">
+            {TEXT_ROWS.map((row) => (
+              <button
+                key={row.id}
+                className="insert-row"
+                onMouseEnter={(e) => {
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  setHoveredTarget({
+                    kind: 'text',
+                    id: row.id,
+                    title: row.label,
+                    subtitle: row.desc,
+                    tag: row.tag,
+                    top: rect.top + rect.height / 2,
+                  });
+                }}
+                onClick={() => {
+                  onAddText(row.id);
+                  clearHover();
+                  setTab('layers');
+                }}
+              >
+                <span>{row.label}</span>
+                <span className="insert-row-tag">{row.tag}</span>
+              </button>
+            ))}
             <button
               className="insert-row"
-              onClick={() => {
-                onAddText();
-                setTab('layers');
-              }}
-            >
-              <span>Title / Wordmark</span>
-              <span className="insert-row-tag">TEXT</span>
-            </button>
-            <button
-              className="insert-row"
+              onMouseEnter={clearHover}
               onClick={() => fileRef.current?.click()}
             >
               <span>Import Image / Logo</span>
@@ -333,6 +414,7 @@ export function LeftSidebar({
                 const file = e.target.files?.[0];
                 if (file) {
                   onUploadImage(file);
+                  clearHover();
                   setTab('layers');
                 }
                 e.target.value = '';
@@ -340,6 +422,10 @@ export function LeftSidebar({
             />
           </div>
         </div>
+      )}
+
+      {tab === 'insert' && (
+        <ElementPreviewPopover target={hoveredTarget} background={background} />
       )}
     </aside>
   );

@@ -450,6 +450,163 @@ void main() {
 }
 `;
 
+const STARFIELD_SHADER = `${COMMON_GLSL}
+void main() {
+  float aspect = uResolution.x / max(uResolution.y, 1.0);
+  float phase = TAU * uT * max(1.0, floor(uCycles + 0.5));
+  float tNorm = fract(uT * max(1.0, floor(uCycles + 0.5)));
+
+  vec3 col = uTransparent > 0.5 ? vec3(0.0) : uColor0;
+  float alphaAccum = 0.0;
+
+  // 3 parallax star layers wrapping seamlessly
+  for (int layer = 0; layer < 3; layer++) {
+    float fl = float(layer);
+    float densityScale = (layer == 0 ? 48.0 : (layer == 1 ? 26.0 : 14.0)) / max(uScale, 0.4);
+    vec2 drift = rotate2D(vec2(1.0, -0.35), uAngle) * (layer == 0 ? 1.0 : (layer == 1 ? 2.0 : 3.0)) * tNorm;
+    vec2 uv = vec2(vUv.x * aspect, vUv.y) * densityScale + drift * 2.0;
+
+    vec2 id = floor(uv);
+    vec2 gv = fract(uv) - 0.5;
+    vec2 wrapKey = mod(id, vec2(floor(densityScale * max(1.0, aspect)), floor(densityScale)));
+    vec2 rnd = hash22(wrapKey + vec2(fl * 31.3 + uSeed * 2.7));
+
+    float thresh = mix(0.955, 0.72, uDensity);
+    if (rnd.x > thresh) {
+      float rnd2 = hash21(wrapKey + fl * 9.1 + uSeed);
+      vec2 offset = (rnd - 0.5) * 0.65;
+      float d = length(gv - offset);
+      float size = (layer == 2 ? 0.16 : (layer == 1 ? 0.11 : 0.075)) * mix(0.75, 1.4, rnd2);
+      float twinkleFreq = 1.0 + floor(rnd2 * 3.0);
+      float twinkle = 0.45 + 0.55 * sin(phase * twinkleFreq + rnd.y * TAU);
+      float core = exp(-d * (22.0 / max(size * 6.0, 0.25)));
+      float halo = exp(-d * mix(11.0, 5.0, uSoftness)) * (layer == 2 ? 0.52 : 0.26);
+
+      // Subtle 4-point flare on brightest foreground stars
+      float flare = 0.0;
+      if (layer == 2 && rnd2 > 0.72) {
+        float fx = exp(-abs(gv.y - offset.y) * 58.0) * exp(-abs(gv.x - offset.x) * 8.5);
+        float fy = exp(-abs(gv.x - offset.x) * 58.0) * exp(-abs(gv.y - offset.y) * 8.5);
+        flare = (fx + fy) * 0.45;
+      }
+
+      float e = (core + halo + flare) * twinkle * uIntensity;
+      vec3 sCol = mix(uColor1, uColor2, rnd2);
+      sCol = mix(sCol, uColor3, smoothstep(0.4, 1.0, core + flare));
+      col += sCol * e;
+      alphaAccum += e * 0.8;
+    }
+  }
+
+  fragColor = finishColor(col, clamp(alphaAccum, 0.0, 1.0));
+}
+`;
+
+const RINGS_SHADER = `${COMMON_GLSL}
+void main() {
+  float aspect = uResolution.x / max(uResolution.y, 1.0);
+  vec2 delta = vUv - uOrigin;
+  delta.x *= aspect;
+  vec2 p = rotate2D(delta, uAngle);
+  float dist = length(p) / max(uScale, 0.3);
+
+  float tNorm = fract(uT * max(1.0, floor(uCycles + 0.5)));
+  float phase = TAU * tNorm;
+  float ringCount = mix(3.0, 10.0, uDensity);
+  float freq = ringCount;
+
+  // Seamless expanding concentric pulse waves
+  float wavePos = dist * freq - tNorm * 2.0;
+  float f = fract(wavePos);
+  float thickness = mix(0.05, 0.24, uSoftness);
+  float dRing = min(f, 1.0 - f);
+  float ring = exp(-pow(dRing / max(thickness, 0.01), 1.8));
+
+  // Subtle organic ripple wobble
+  float wobble = sin(atan(p.y, p.x) * 4.0 + phase + uSeed) * 0.015;
+  float ring2 = exp(-pow((min(fract(wavePos + wobble), 1.0 - fract(wavePos + wobble))) / max(thickness * 1.4, 0.01), 1.6));
+
+  float fadeOuter = exp(-dist * mix(2.2, 0.75, uSoftness));
+  float centerCalm = smoothstep(0.0, 0.14, dist);
+  float energy = (ring * 0.75 + ring2 * 0.35) * fadeOuter * centerCalm * uIntensity;
+
+  vec3 ringCol = mix(uColor1, uColor2, clamp(dist * 1.4, 0.0, 1.0));
+  ringCol = mix(ringCol, uColor3, ring * 0.55);
+  vec3 col = uTransparent > 0.5 ? ringCol * energy : (uColor0 + ringCol * energy);
+
+  fragColor = finishColor(col, clamp(energy * 0.85, 0.0, 1.0));
+}
+`;
+
+const MESH_SHADER = `${COMMON_GLSL}
+void main() {
+  float aspect = uResolution.x / max(uResolution.y, 1.0);
+  vec2 p = vUv - uOrigin;
+  p.x *= aspect;
+  p = rotate2D(p, uAngle) / max(uScale, 0.3);
+
+  float phase = TAU * uT * max(1.0, floor(uCycles + 0.5));
+  float s = uSeed * 0.19;
+
+  // Angular prism light bands sweeping across dark architectural plane
+  float cols = mix(3.0, 9.0, uDensity);
+  float warp = sin(p.y * 1.7 + phase + s) * 0.35 + cos(p.x * 1.2 - phase) * 0.25;
+  float stripeCoord = (p.x + warp * 0.55) * cols * 0.65;
+  float cell = floor(stripeCoord);
+  float f = fract(stripeCoord);
+
+  float beam = pow(max(0.0, 1.0 - abs(f - 0.5) * 2.0), mix(2.8, 0.7, uSoftness));
+  float sway = 0.5 + 0.5 * sin(phase + cell * 0.9 + s);
+  float vFalloff = exp(-pow(p.y * 1.15, 2.0));
+  float rib = beam * mix(0.35, 1.0, sway) * vFalloff * uIntensity;
+
+  // Layered cross diagonal shimmer
+  float diag = pow(max(0.0, sin((p.x * 1.8 - p.y * 1.1) * 2.2 - phase + s) * 0.5 + 0.5), mix(3.0, 1.1, uSoftness)) * 0.45 * uIntensity;
+
+  vec3 bandCol = mix(uColor1, uColor2, fract(cell * 0.37 + 0.25));
+  vec3 prism = bandCol * rib + uColor3 * diag * vFalloff;
+  vec3 col = uTransparent > 0.5 ? prism : (mix(uColor0, uColor1 * 0.32, vFalloff) + prism);
+
+  fragColor = finishColor(col, clamp((rib + diag) * 0.65, 0.0, 1.0));
+}
+`;
+
+const HORIZON_SHADER = `${COMMON_GLSL}
+void main() {
+  float aspect = uResolution.x / max(uResolution.y, 1.0);
+  float phase = TAU * uT * max(1.0, floor(uCycles + 0.5));
+  float hy = uOrigin.y;
+  float dy = vUv.y - hy;
+  float absY = abs(dy);
+
+  vec2 uv = vec2((vUv.x - 0.5) * aspect, dy) / max(uScale, 0.35);
+
+  // Serene atmospheric sky gradient + luminous horizon seam + calm reflection
+  float horizonLine = exp(-pow(absY / mix(0.015, 0.09, uSoftness), 1.35));
+  float broadGlow = exp(-absY * mix(4.2, 1.5, uSoftness));
+
+  float cloud = fbm3(vec3(uv.x * 1.4 + cos(phase) * 0.4, max(dy, 0.0) * 3.8 + uSeed * 0.13, sin(phase) * 0.4));
+  float waterShimmer = fbm3(vec3(uv.x * mix(4.0, 10.0, uDensity) + sin(phase) * 0.35, -min(dy, 0.0) * 22.0 + cos(phase) * 0.4, uSeed * 0.21));
+
+  float upperMask = smoothstep(-0.02, 0.05, dy);
+  float lowerMask = 1.0 - upperMask;
+
+  vec3 skyCol = mix(uColor0, uColor1, smoothstep(0.65, 0.0, max(dy, 0.0)));
+  skyCol += mix(uColor2, uColor3, 0.45) * cloud * broadGlow * 0.55 * upperMask * uIntensity;
+
+  float reflectBands = smoothstep(0.38, 0.86, waterShimmer) * exp(-absY * 3.8);
+  vec3 waterCol = mix(uColor0 * 0.82, uColor1 * 0.68, exp(-absY * 3.2));
+  waterCol += mix(uColor2, uColor3, reflectBands) * reflectBands * 0.68 * lowerMask * uIntensity;
+
+  vec3 col = mix(waterCol, skyCol, upperMask);
+  col += mix(uColor2, uColor3, 0.72) * horizonLine * (0.78 + 0.22 * sin(phase + uv.x * 2.0)) * uIntensity;
+  col += uColor1 * broadGlow * 0.22 * uIntensity;
+
+  float alpha = clamp((horizonLine + broadGlow * 0.45 + reflectBands * 0.35) * uIntensity, 0.0, 1.0);
+  fragColor = finishColor(uTransparent > 0.5 ? col * alpha : col, alpha);
+}
+`;
+
 export const SHADER_SOURCES: Record<ShaderKind, string> = {
   aurora: AURORA_SHADER,
   liquid: LIQUID_SHADER,
@@ -458,6 +615,10 @@ export const SHADER_SOURCES: Record<ShaderKind, string> = {
   waves: WAVES_SHADER,
   nebula: NEBULA_SHADER,
   caustics: CAUSTICS_SHADER,
+  starfield: STARFIELD_SHADER,
+  rings: RINGS_SHADER,
+  mesh: MESH_SHADER,
+  horizon: HORIZON_SHADER,
 };
 
 export const SHADER_META: Record<
@@ -466,37 +627,57 @@ export const SHADER_META: Record<
 > = {
   aurora: {
     label: 'Aurora Ribbons',
-    description: 'Sweeping northern-lights curtains with subtle starfield',
+    description: 'Layered northern-lights curtains with subtle stars',
     defaultTransparent: false,
   },
   liquid: {
     label: 'Liquid Silk',
-    description: 'AltarLoops-style flowing mesh gradients with pearlescent sheen',
+    description: 'Smooth domain-warped gradient mesh',
     defaultTransparent: false,
   },
   rays: {
     label: 'Sanctuary Rays',
-    description: 'Volumetric god-rays from an adjustable light anchor',
+    description: 'Volumetric beams from an adjustable anchor',
     defaultTransparent: true,
   },
   particles: {
     label: 'Bokeh & Embers',
-    description: 'Seamless looping depth particles, dust motes & warm embers',
+    description: 'Seamless looping depth dust & glowing orbs',
     defaultTransparent: true,
   },
   waves: {
     label: 'Still Waves',
-    description: 'Calm layered luminous ribbons for reflective worship',
+    description: 'Layered luminous ribbons for reflective sets',
     defaultTransparent: false,
   },
   nebula: {
     label: 'Atmospheric Mist',
-    description: 'Velvety domain-warped fog & sanctuary clouds',
+    description: 'Periodic domain-warped fog & clouds',
     defaultTransparent: false,
   },
   caustics: {
     label: 'Glass Caustics',
-    description: 'Shimmering prism light inspired by stained glass & water',
+    description: 'Prism refraction light overlay',
     defaultTransparent: true,
+  },
+  starfield: {
+    label: 'Deep Starfield',
+    description: 'Parallax twinkling stars & subtle flares',
+    defaultTransparent: true,
+  },
+  rings: {
+    label: 'Ripple Rings',
+    description: 'Concentric meditative wave rings',
+    defaultTransparent: true,
+  },
+  mesh: {
+    label: 'Prism Mesh',
+    description: 'Vertical editorial light planes & shimmer',
+    defaultTransparent: false,
+  },
+  horizon: {
+    label: 'Horizon Bloom',
+    description: 'Calm sky glow & rippled water reflection',
+    defaultTransparent: false,
   },
 };

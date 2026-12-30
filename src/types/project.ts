@@ -16,16 +16,27 @@ export type ShaderKind =
   | 'particles'
   | 'waves'
   | 'nebula'
-  | 'caustics';
+  | 'caustics'
+  | 'starfield'
+  | 'rings'
+  | 'mesh'
+  | 'horizon';
 
 export type ShapeKind =
   | 'circle'
   | 'ring'
   | 'arch'
+  | 'double-arch'
   | 'cross'
   | 'rounded-rect'
   | 'diamond'
+  | 'triangle'
+  | 'hexagon'
   | 'sunburst'
+  | 'corner-brackets'
+  | 'wave-divider'
+  | 'crown'
+  | 'dove'
   | 'svg-path';
 
 export type MotionPreset =
@@ -35,6 +46,26 @@ export type MotionPreset =
   | 'orbit'
   | 'spin'
   | 'pulse';
+
+export interface ColorStop {
+  id: string;
+  color: string;
+  position: number; // 0..100
+}
+
+export type BackgroundMode = 'solid' | 'linear' | 'radial' | 'mesh';
+
+export interface BackgroundConfig {
+  mode: BackgroundMode;
+  solidColor: string;
+  stops: ColorStop[];
+  angle: number; // degrees for linear (0..360)
+  centerX: number; // 0..1 for radial
+  centerY: number; // 0..1 for radial
+  radius: number; // 0.2..1.8 for radial
+  meshColors: [string, string, string, string];
+  meshSoftness: number; // 0.2..1.0
+}
 
 export interface BaseLayer {
   id: string;
@@ -71,7 +102,6 @@ export interface ShapeLayer extends BaseLayer {
   /** Normalized width/height relative to canvas width/height */
   width: number;
   height: number;
-  /** Preserve aspect ratio relative to canvas shorter side when rendering symmetric shapes */
   rotation: number; // degrees
   fillType: 'solid' | 'linear' | 'radial' | 'none';
   fillColor: string;
@@ -144,7 +174,6 @@ export interface GlobalFX {
   brightness: number; // 0.5..1.5
   contrast: number; // 0.5..1.5
   saturation: number; // 0..2
-  /** Soft bloom/glow blur feel on top (not destructive) */
   warmth: number; // -1..1 (cool to warm tint)
 }
 
@@ -170,7 +199,10 @@ export interface Project {
   height: number;
   duration: number; // seconds (5, 10, 15, 20, 30)
   fps: 30 | 60;
+  /** Legacy base hex color (kept synced with background.solidColor) */
   backgroundColor: string;
+  /** Full custom background designer config */
+  background?: BackgroundConfig;
   /** Layers ordered bottom (index 0) to top (last index) */
   layers: Layer[];
   fx: GlobalFX;
