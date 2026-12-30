@@ -1,10 +1,10 @@
-import { Pause, Play, Repeat, RotateCcw } from 'lucide-react';
+import { Pause, Play, RotateCcw } from 'lucide-react';
 import { DURATION_OPTIONS } from '../data/presets';
 import { formatTime } from '../utils/id';
 
 interface TransportBarProps {
   isPlaying: boolean;
-  t: number; // 0..1
+  t: number;
   duration: number;
   fps: 30 | 60;
   onTogglePlay: () => void;
@@ -30,20 +30,26 @@ export function TransportBar({
 
   return (
     <footer className="transport-bar">
-      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+      <div className="transport-cell">
         <button
-          className={`btn btn-icon ${isPlaying ? 'btn-active' : ''}`}
+          className={`transport-btn ${isPlaying ? 'playing' : ''}`}
           onClick={onTogglePlay}
           title="Play / Pause (Space)"
         >
-          {isPlaying ? <Pause size={15} /> : <Play size={15} />}
+          {isPlaying ? <Pause size={12} /> : <Play size={12} />}
+          <span>{isPlaying ? 'Pause' : 'Play'}</span>
         </button>
+      </div>
+
+      <div className="transport-cell">
         <button
-          className="btn btn-ghost btn-icon"
+          className="transport-btn"
           onClick={onRestart}
-          title="Jump to start"
+          title="Jump to frame 0"
+          aria-label="Restart loop"
+          style={{ padding: '0 10px' }}
         >
-          <RotateCcw size={14} />
+          <RotateCcw size={12} />
         </button>
       </div>
 
@@ -59,25 +65,24 @@ export function TransportBar({
           onChange={(e) => onSeek(parseFloat(e.target.value))}
           aria-label="Loop playback position"
         />
-        <span className="timecode">{formatTime(duration)}</span>
+        <span className="timecode" style={{ textAlign: 'right' }}>
+          {formatTime(duration)}
+        </span>
       </div>
 
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        <span className="loop-badge" title="Seamless periodic loop — frame N wraps identically to frame 0">
-          <Repeat size={11} />
-          Seamless
+      <div className="transport-meta">
+        <span title="Periodic wrap — frame N matches frame 0">LOOP</span>
+        <span style={{ color: 'var(--ink-2)' }}>
+          {String(currentFrame + 1).padStart(3, '0')}/{totalFrames}
         </span>
+      </div>
 
-        <span style={{ fontSize: 11, color: '#64748b', fontVariantNumeric: 'tabular-nums', minWidth: 66, textAlign: 'right' }}>
-          F {String(currentFrame + 1).padStart(3, '0')}/{totalFrames}
-        </span>
-
+      <div className="transport-select-cell">
         <select
-          className="studio-select"
-          style={{ width: 66, padding: '4px 6px', fontSize: 11.5 }}
+          className="transport-select"
           value={duration}
           onChange={(e) => onChangeDuration(Number(e.target.value))}
-          title="Seamless loop duration"
+          title="Loop duration"
         >
           {DURATION_OPTIONS.map((d) => (
             <option key={d} value={d}>
@@ -85,16 +90,17 @@ export function TransportBar({
             </option>
           ))}
         </select>
+      </div>
 
+      <div className="transport-select-cell">
         <select
-          className="studio-select"
-          style={{ width: 70, padding: '4px 6px', fontSize: 11.5 }}
+          className="transport-select"
           value={fps}
           onChange={(e) => onChangeFps(Number(e.target.value) as 30 | 60)}
           title="Frame rate"
         >
-          <option value={30}>30 fps</option>
-          <option value={60}>60 fps</option>
+          <option value={30}>30 FPS</option>
+          <option value={60}>60 FPS</option>
         </select>
       </div>
     </footer>

@@ -1,30 +1,20 @@
 import {
   ArrowDown,
   ArrowUp,
-  Circle,
   Copy,
-  Diamond,
   Eye,
   EyeOff,
-  Image as ImageIcon,
-  Layers,
   Lock,
   Plus,
-  Sparkles,
-  Square,
-  Sun,
   Trash2,
-  Type,
   Unlock,
-  Upload,
-  Wand2,
 } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { WORSHIP_PRESETS } from '../data/presets';
 import { SHADER_META } from '../engine/shaders';
 import type { Layer, ShaderKind, ShapeKind } from '../types/project';
 
-type LeftTab = 'layers' | 'presets' | 'add';
+type LeftTab = 'layers' | 'looks' | 'insert';
 
 interface LeftSidebarProps {
   layers: Layer[];
@@ -42,16 +32,27 @@ interface LeftSidebarProps {
   onUploadImage: (file: File) => void;
 }
 
-const SHAPE_TILES: { kind: ShapeKind; label: string; sub: string }[] = [
-  { kind: 'arch', label: 'Sanctuary Arch', sub: 'Cathedral window frame' },
-  { kind: 'cross', label: 'Cross Motif', sub: 'Minimalist worship icon' },
-  { kind: 'ring', label: 'Halo Ring', sub: 'Crisp vector outline' },
-  { kind: 'circle', label: 'Glow Orb', sub: 'Soft radial light source' },
-  { kind: 'rounded-rect', label: 'Glass Frame', sub: 'Rounded card / border' },
-  { kind: 'diamond', label: 'Diamond', sub: 'Geometric focal accent' },
-  { kind: 'sunburst', label: 'Geometric Rays', sub: 'Spinning line sunburst' },
-  { kind: 'svg-path', label: 'SVG Path', sub: 'Custom vector path' },
+const SHAPE_ROWS: { kind: ShapeKind; label: string; tag: string }[] = [
+  { kind: 'arch', label: 'Sanctuary Arch', tag: 'VECTOR' },
+  { kind: 'cross', label: 'Cross Motif', tag: 'VECTOR' },
+  { kind: 'ring', label: 'Halo Ring', tag: 'STROKE' },
+  { kind: 'circle', label: 'Glow Orb', tag: 'RADIAL' },
+  { kind: 'rounded-rect', label: 'Frame Box', tag: 'STROKE' },
+  { kind: 'diamond', label: 'Diamond', tag: 'VECTOR' },
+  { kind: 'sunburst', label: 'Radial Lines', tag: 'SPIN' },
+  { kind: 'svg-path', label: 'Custom SVG Path', tag: 'PATH' },
 ];
+
+// Real layer/duration numbers computed directly from preset definitions
+const PRESET_SPECS = WORSHIP_PRESETS.map((preset) => {
+  const built = preset.build();
+  return {
+    id: preset.id,
+    name: preset.name,
+    thumbnailGradient: preset.thumbnailGradient,
+    spec: `${built.duration}s · ${built.layers.length}L`,
+  };
+});
 
 export function LeftSidebar({
   layers,
@@ -71,20 +72,7 @@ export function LeftSidebar({
   const [tab, setTab] = useState<LeftTab>('layers');
   const fileRef = useRef<HTMLInputElement>(null);
 
-  // Display layers top-to-bottom like Photoshop (top index = highest z-order)
   const displayLayers = [...layers].reverse();
-
-  const renderTypeIcon = (layer: Layer) => {
-    if (layer.type === 'shader') return <Sparkles size={14} />;
-    if (layer.type === 'shape') {
-      if (layer.shape === 'circle' || layer.shape === 'ring') return <Circle size={14} />;
-      if (layer.shape === 'diamond') return <Diamond size={14} />;
-      if (layer.shape === 'sunburst') return <Sun size={14} />;
-      return <Square size={14} />;
-    }
-    if (layer.type === 'text') return <Type size={14} />;
-    return <ImageIcon size={14} />;
-  };
 
   return (
     <aside className="sidebar sidebar-left">
@@ -95,47 +83,50 @@ export function LeftSidebar({
           role="tab"
           aria-selected={tab === 'layers'}
         >
-          <Layers size={13} />
-          <span>Layers</span>
+          Layers
         </button>
         <button
-          className={`tab-btn ${tab === 'presets' ? 'active' : ''}`}
-          onClick={() => setTab('presets')}
+          className={`tab-btn ${tab === 'looks' ? 'active' : ''}`}
+          onClick={() => setTab('looks')}
           role="tab"
-          aria-selected={tab === 'presets'}
+          aria-selected={tab === 'looks'}
         >
-          <Wand2 size={13} />
-          <span>Presets</span>
+          Looks
         </button>
         <button
-          className={`tab-btn ${tab === 'add' ? 'active' : ''}`}
-          onClick={() => setTab('add')}
+          className={`tab-btn ${tab === 'insert' ? 'active' : ''}`}
+          onClick={() => setTab('insert')}
           role="tab"
-          aria-selected={tab === 'add'}
+          aria-selected={tab === 'insert'}
         >
-          <Plus size={13} />
-          <span>Add</span>
+          Insert
         </button>
       </div>
 
       {tab === 'layers' && (
         <>
           <div className="sidebar-header-row">
-            <span className="section-label">Layer Stack ({layers.length})</span>
+            <span className="section-label">Stack · {String(layers.length).padStart(2, '0')}</span>
             <button
-              className="btn btn-ghost btn-icon-sm"
+              className="btn btn-ghost"
               onClick={() => onSelectLayer(null)}
-              title="Deselect to edit Canvas & Global FX"
-              style={{ fontSize: 10.5, width: 'auto', padding: '0 6px' }}
+              style={{
+                height: 20,
+                padding: '0 6px',
+                fontFamily: 'var(--font-mono)',
+                fontSize: 10,
+                color: selectedLayerId ? 'var(--ink-2)' : 'var(--signal)',
+              }}
+              title="Edit scene size, grading, and lyric guides"
             >
-              Scene FX
+              SCENE
             </button>
           </div>
 
-          <div className="sidebar-scroll" style={{ paddingTop: 2 }}>
+          <div className="sidebar-scroll">
             {displayLayers.length === 0 ? (
-              <div style={{ padding: 20, textAlign: 'center', color: '#64748b', fontSize: 12 }}>
-                No layers yet. Open the <strong>Add</strong> tab or pick a <strong>Preset</strong>.
+              <div style={{ padding: 20, color: 'var(--ink-3)', fontSize: 12 }}>
+                Empty stack. Choose a look or insert a layer.
               </div>
             ) : (
               displayLayers.map((layer, revIdx) => {
@@ -149,51 +140,52 @@ export function LeftSidebar({
                     }`}
                     onClick={() => onSelectLayer(layer.id)}
                   >
-                    <div className={`layer-icon-box type-${layer.type}`}>
-                      {renderTypeIcon(layer)}
-                    </div>
+                    <span className="layer-index">
+                      {String(realIdx + 1).padStart(2, '0')}
+                    </span>
 
                     <div className="layer-meta">
                       <div className="layer-name">{layer.name}</div>
                       <div className="layer-sub">
-                        <span style={{ textTransform: 'capitalize' }}>
-                          {layer.blendMode === 'lighter' ? 'Add' : layer.blendMode}
-                        </span>
-                        <span>•</span>
-                        <span>{Math.round(layer.opacity * 100)}%</span>
+                        {layer.blendMode === 'lighter' ? 'ADD' : layer.blendMode} ·{' '}
+                        {Math.round(layer.opacity * 100)}%
                       </div>
                     </div>
 
                     <div className="layer-actions" onClick={(e) => e.stopPropagation()}>
                       <button
-                        className="btn btn-ghost btn-icon-sm"
+                        className="btn btn-ghost btn-icon-sm layer-secondary-action"
                         disabled={realIdx === layers.length - 1}
                         onClick={() => onMoveLayer(layer.id, 'up')}
                         title="Bring forward"
+                        aria-label="Move layer up"
                       >
-                        <ArrowUp size={12} />
+                        <ArrowUp size={11} />
                       </button>
                       <button
-                        className="btn btn-ghost btn-icon-sm"
+                        className="btn btn-ghost btn-icon-sm layer-secondary-action"
                         disabled={realIdx === 0}
                         onClick={() => onMoveLayer(layer.id, 'down')}
                         title="Send backward"
+                        aria-label="Move layer down"
                       >
-                        <ArrowDown size={12} />
+                        <ArrowDown size={11} />
                       </button>
                       <button
-                        className="btn btn-ghost btn-icon-sm"
+                        className={`btn btn-ghost btn-icon-sm ${layer.locked ? '' : 'layer-secondary-action'}`}
                         onClick={() => onToggleLock(layer.id)}
-                        title={layer.locked ? 'Unlock layer' : 'Lock layer'}
+                        title={layer.locked ? 'Unlock' : 'Lock'}
+                        aria-label="Toggle lock"
                       >
-                        {layer.locked ? <Lock size={12} /> : <Unlock size={12} />}
+                        {layer.locked ? <Lock size={11} /> : <Unlock size={11} />}
                       </button>
                       <button
                         className="btn btn-ghost btn-icon-sm"
                         onClick={() => onToggleVisible(layer.id)}
-                        title={layer.visible ? 'Hide layer' : 'Show layer'}
+                        title={layer.visible ? 'Hide' : 'Show'}
+                        aria-label="Toggle visibility"
                       >
-                        {layer.visible ? <Eye size={12} /> : <EyeOff size={12} />}
+                        {layer.visible ? <Eye size={11} /> : <EyeOff size={11} />}
                       </button>
                     </div>
                   </div>
@@ -205,41 +197,44 @@ export function LeftSidebar({
           <div className="layer-footer-bar">
             <button
               className="btn"
-              style={{ flex: 1, height: 28, fontSize: 11.5 }}
-              onClick={() => setTab('add')}
+              style={{ justifyContent: 'flex-start', paddingLeft: 12, fontFamily: 'var(--font-mono)', fontSize: 10.5 }}
+              onClick={() => setTab('insert')}
             >
-              <Plus size={13} />
-              Add Layer
+              <Plus size={12} />
+              INSERT
             </button>
             <button
-              className="btn btn-icon"
-              style={{ height: 28, width: 28 }}
+              className="btn"
+              style={{ width: 38, padding: 0 }}
               disabled={!selectedLayerId}
               onClick={() => selectedLayerId && onDuplicateLayer(selectedLayerId)}
-              title="Duplicate selected layer"
+              title="Duplicate layer"
+              aria-label="Duplicate layer"
             >
-              <Copy size={13} />
+              <Copy size={12} />
             </button>
             <button
-              className="btn btn-danger btn-icon"
-              style={{ height: 28, width: 28 }}
+              className="btn btn-danger"
+              style={{ width: 38, padding: 0, border: 'none' }}
               disabled={!selectedLayerId}
               onClick={() => selectedLayerId && onDeleteLayer(selectedLayerId)}
-              title="Delete selected layer"
+              title="Delete layer"
+              aria-label="Delete layer"
             >
-              <Trash2 size={13} />
+              <Trash2 size={12} />
             </button>
           </div>
         </>
       )}
 
-      {tab === 'presets' && (
+      {tab === 'looks' && (
         <div className="sidebar-scroll">
-          <span className="section-label" style={{ padding: '2px 2px 4px' }}>
-            Worship Moods (One-Click)
-          </span>
+          <div className="section-index-head">
+            <span className="section-label">Stage Looks</span>
+            <span className="section-index-num">{String(PRESET_SPECS.length).padStart(2, '0')}</span>
+          </div>
           <div className="preset-grid">
-            {WORSHIP_PRESETS.map((preset) => (
+            {PRESET_SPECS.map((preset) => (
               <button
                 key={preset.id}
                 className="preset-card"
@@ -254,7 +249,7 @@ export function LeftSidebar({
                 />
                 <div className="preset-info">
                   <span className="preset-title">{preset.name}</span>
-                  <span className="preset-mood">{preset.mood}</span>
+                  <span className="preset-spec">{preset.spec}</span>
                 </div>
               </button>
             ))}
@@ -262,64 +257,72 @@ export function LeftSidebar({
         </div>
       )}
 
-      {tab === 'add' && (
+      {tab === 'insert' && (
         <div className="sidebar-scroll">
-          <span className="section-label">Motion Shaders (Seamless GPU)</span>
-          <div className="add-grid">
+          <div className="section-index-head">
+            <span className="section-label">Motion Shaders</span>
+            <span className="section-index-num">01</span>
+          </div>
+          <div className="insert-list">
             {(Object.keys(SHADER_META) as ShaderKind[]).map((kind) => (
               <button
                 key={kind}
-                className="add-tile"
+                className="insert-row"
                 onClick={() => {
                   onAddShader(kind);
                   setTab('layers');
                 }}
+                title={SHADER_META[kind].description}
               >
-                <Sparkles size={13} color="#2dd4bf" />
-                <span className="add-tile-title">{SHADER_META[kind].label}</span>
-                <span className="add-tile-sub">{SHADER_META[kind].description}</span>
+                <span>{SHADER_META[kind].label}</span>
+                <span className="insert-row-tag">
+                  {SHADER_META[kind].defaultTransparent ? 'ALPHA' : 'GLSL'}
+                </span>
               </button>
             ))}
           </div>
 
-          <span className="section-label">Vector Shapes (Illustrator)</span>
-          <div className="add-grid">
-            {SHAPE_TILES.map((item) => (
+          <div className="section-index-head">
+            <span className="section-label">Vector Shapes</span>
+            <span className="section-index-num">02</span>
+          </div>
+          <div className="insert-list">
+            {SHAPE_ROWS.map((item) => (
               <button
                 key={item.kind}
-                className="add-tile"
+                className="insert-row"
                 onClick={() => {
                   onAddShape(item.kind);
                   setTab('layers');
                 }}
               >
-                <Square size={13} color="#f5b963" />
-                <span className="add-tile-title">{item.label}</span>
-                <span className="add-tile-sub">{item.sub}</span>
+                <span>{item.label}</span>
+                <span className="insert-row-tag">{item.tag}</span>
               </button>
             ))}
           </div>
 
-          <span className="section-label">Typography & Media</span>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <div className="section-index-head">
+            <span className="section-label">Type &amp; Media</span>
+            <span className="section-index-num">03</span>
+          </div>
+          <div className="insert-list">
             <button
-              className="btn"
-              style={{ width: '100%', justifyContent: 'flex-start', height: 36 }}
+              className="insert-row"
               onClick={() => {
                 onAddText();
                 setTab('layers');
               }}
             >
-              <Type size={14} color="#c4b5fd" />
-              <span>Add Title / Text Layer</span>
+              <span>Title / Wordmark</span>
+              <span className="insert-row-tag">TEXT</span>
             </button>
-
             <button
-              className="btn add-upload-btn"
+              className="insert-row"
               onClick={() => fileRef.current?.click()}
             >
-              <Upload size={14} />
-              <span>Import Image / Church Logo</span>
+              <span>Import Image / Logo</span>
+              <span className="insert-row-tag">PNG/SVG</span>
             </button>
             <input
               ref={fileRef}

@@ -314,7 +314,7 @@ export default function App() {
     const layer = createTextLayer();
     commitProject((prev) => ({ ...prev, layers: [...prev.layers, layer] }));
     setSelectedLayerId(layer.id);
-    notify('Added Title / Text layer');
+    notify('Inserted title');
   }, [commitProject, notify]);
 
   const uploadImage = useCallback(
@@ -354,7 +354,7 @@ export default function App() {
     (presetId: string) => {
       commitProject((prev) => buildProjectFromPreset(presetId, prev));
       setSelectedLayerId(null);
-      notify('Applied worship preset');
+      notify('Look loaded');
     },
     [commitProject, notify]
   );
