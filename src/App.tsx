@@ -2,15 +2,18 @@ import { X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ExportModal } from './components/ExportModal';
 import { Header } from './components/Header';
-import { LeftSidebar } from './components/LeftSidebar';
+import { LeftSidebar, type LeftTab } from './components/LeftSidebar';
 import { RightInspector } from './components/RightInspector';
+import { ShortcutsModal } from './components/ShortcutsModal';
 import { Stage } from './components/Stage';
 import { Toast, type ToastMessage } from './components/Toast';
 import { TransportBar } from './components/TransportBar';
 import {
   buildProjectFromPreset,
+  createCountdownLayer,
   createDefaultProject,
   createImageLayer,
+  createKineticLayer,
   createLowerThirdLayer,
   createScriptureLayer,
   createShaderLayer,
@@ -23,6 +26,7 @@ import type {
   BackgroundConfig,
   GlobalFX,
   ImageLayer,
+  KineticKind,
   Layer,
   LyricOverlayConfig,
   Project,
@@ -65,10 +69,13 @@ export default function App() {
     return loadProjectFromStorage() ?? createDefaultProject();
   });
   const [selectedLayerId, setSelectedLayerId] = useState<string | null>(null);
+  const [leftTab, setLeftTab] = useState<LeftTab>('layers');
   const [isPlaying, setIsPlaying] = useState(true);
   const [t, setT] = useState(0.15);
   const [showExport, setShowExport] = useState(false);
   const [showLive, setShowLive] = useState(false);
+  const [showShortcuts, setShowShortcuts] = useState(false);
+  const [focusTextSeq, setFocusTextSeq] = useState(0);
   const [contrastRatio, setContrastRatio] = useState(12.5);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
@@ -89,13 +96,35 @@ export default function App() {
   const compositorRef = useRef<AuroraCompositor | null>(null);
   const dragSnapshotRef = useRef<Project | null>(null);
 
-  const notify = useCallback((text: string, kind: ToastMessage['kind'] = 'success') => {
-    const id = createId('toast');
-    setToasts((prev) => [...prev.slice(-2), { id, text, kind }]);
-    setTimeout(() => {
-      setToasts((prev) => prev.filter((item) => item.id !== id));
-    }, 3400);
-  }, []);
+  const notify = useCallback(
+    (
+      text: string,
+      kind: ToastMessage['kind'] = 'success',
+      action?: { label: string; onAction: () => void },
+      durationMs = 3400
+    ) => {
+      const id = createId('toast');
+      setToasts((prev) => [
+        ...prev.slice(-2),
+        {
+          id,
+          text,
+          kind,
+          actionLabel: action?.label,
+          onAction: action
+            ? () => {
+                action.onAction();
+                setToasts((cur) => cur.filter((item) => item.id !== id));
+              }
+            : undefined,
+        },
+      ]);
+      setTimeout(() => {
+        setToasts((prev) => prev.filter((item) => item.id !== id));
+      }, durationMs);
+    },
+    []
+  );
 
   const commitProject = useCallback((updater: (prev: Project) => Project) => {
     setProject((prev) => {
@@ -272,7 +301,7 @@ export default function App() {
         id: createId(target.type),
         name: `${target.name} Copy`,
       } as Layer;
-      if (copy.type === 'shape' || copy.type === 'text' || copy.type === 'image') {
+      if (copy.type === 'shape' || copy.type === 'text' || copy.type === 'image' || copy.type === 'kinetic') {
         copy.x = clamp(copy.x + 0.02, 0.05, 0.95);
         copy.y = clamp(copy.y + 0.02, 0.05, 0.95);
       }
@@ -285,14 +314,25 @@ export default function App() {
 
   const deleteLayer = useCallback(
     (id: string) => {
+      const removed = projectRef.current.layers.find((l) => l.id === id);
       commitProject((prev) => ({
         ...prev,
         layers: prev.layers.filter((l) => l.id !== id),
       }));
       setSelectedLayerId((cur) => (cur === id ? null : cur));
+      if (removed) {
+        notify(`Deleted "${removed.name}"`, 'info', { label: 'Undo', onAction: undo }, 5500);
+      }
     },
-    [commitProject]
+    [commitProject, notify, undo]
   );
+
+  const clearLayers = useCallback(() => {
+    if (projectRef.current.layers.length === 0) return;
+    commitProject((prev) => ({ ...prev, layers: [] }));
+    setSelectedLayerId(null);
+    notify('Cleared all layers', 'info', { label: 'Undo', onAction: undo }, 5500);
+  }, [commitProject, notify, undo]);
 
   const addShader = useCallback(
     (shader: ShaderKind) => {
@@ -314,16 +354,30 @@ export default function App() {
     [commitProject, notify]
   );
 
+  const addKinetic = useCallback(
+    (style: KineticKind) => {
+      const layer = createKineticLayer(style);
+      commitProject((prev) => ({ ...prev, layers: [...prev.layers, layer] }));
+      setSelectedLayerId(layer.id);
+      setFocusTextSeq((n) => n + 1);
+      notify(`Inserted ${layer.name}`);
+    },
+    [commitProject, notify]
+  );
+
   const addText = useCallback(
-    (variant: 'title' | 'scripture' | 'lower-third' = 'title') => {
+    (variant: 'title' | 'scripture' | 'lower-third' | 'countdown' = 'title') => {
       const layer =
         variant === 'scripture'
           ? createScriptureLayer()
           : variant === 'lower-third'
           ? createLowerThirdLayer()
+          : variant === 'countdown'
+          ? createCountdownLayer()
           : createTextLayer();
       commitProject((prev) => ({ ...prev, layers: [...prev.layers, layer] }));
       setSelectedLayerId(layer.id);
+      setFocusTextSeq((n) => n + 1);
       notify(`Inserted ${layer.name}`);
     },
     [commitProject, notify]
@@ -375,8 +429,18 @@ export default function App() {
 
   const applyPreset = useCallback(
     (presetId: string) => {
-      commitProject((prev) => buildProjectFromPreset(presetId, prev));
-      setSelectedLayerId(null);
+      const built = buildProjectFromPreset(presetId, projectRef.current);
+      commitProject(() => built);
+      // Auto-select & focus the editable text input for Text-Only looks
+      if (
+        built.layers.length === 1 &&
+        (built.layers[0].type === 'text' || built.layers[0].type === 'kinetic')
+      ) {
+        setSelectedLayerId(built.layers[0].id);
+        setFocusTextSeq((n) => n + 1);
+      } else {
+        setSelectedLayerId(null);
+      }
       notify('Look loaded');
     },
     [commitProject, notify]
@@ -456,6 +520,7 @@ export default function App() {
 
       if (e.key === 'Escape') {
         if (showLive) closeLive();
+        else if (showShortcuts) setShowShortcuts(false);
         else if (showExport) setShowExport(false);
         else setSelectedLayerId(null);
         return;
@@ -467,24 +532,167 @@ export default function App() {
         return;
       }
 
+      if (isModKey(e) && e.key === '/') {
+        e.preventDefault();
+        setShowShortcuts((s) => !s);
+        return;
+      }
+
       if (isEditingText) return;
 
-      if (isModKey(e) && e.key.toLowerCase() === 'z') {
+      const lower = e.key.toLowerCase();
+
+      if (e.key === '?' || (e.shiftKey && e.key === '/')) {
+        e.preventDefault();
+        setShowShortcuts((s) => !s);
+        return;
+      }
+
+      if (isModKey(e) && lower === 'z') {
         e.preventDefault();
         if (e.shiftKey) redo();
         else undo();
         return;
       }
 
-      if (isModKey(e) && e.key.toLowerCase() === 'd' && selectedLayerId) {
+      if (isModKey(e) && lower === 'y') {
+        e.preventDefault();
+        redo();
+        return;
+      }
+
+      if (isModKey(e) && lower === 'd' && selectedLayerId) {
         e.preventDefault();
         duplicateLayer(selectedLayerId);
+        return;
+      }
+
+      if (isModKey(e) && lower === 'l' && selectedLayerId) {
+        e.preventDefault();
+        toggleLock(selectedLayerId);
+        return;
+      }
+
+      if (isModKey(e) && lower === 'e') {
+        e.preventDefault();
+        setShowExport(true);
+        return;
+      }
+
+      // Layer z-order & selection cycling (Photoshop muscle memory)
+      if ((e.key === '[' || e.key === ']') && projectRef.current.layers.length > 0) {
+        e.preventDefault();
+        if (isModKey(e) && selectedLayerId) {
+          moveLayer(selectedLayerId, e.key === ']' ? 'up' : 'down');
+        } else {
+          const list = projectRef.current.layers;
+          const idx = list.findIndex((l) => l.id === selectedLayerId);
+          const nextIdx =
+            idx === -1
+              ? list.length - 1
+              : e.key === ']'
+              ? (idx + 1) % list.length
+              : (idx - 1 + list.length) % list.length;
+          setSelectedLayerId(list[nextIdx].id);
+        }
         return;
       }
 
       if (e.code === 'Space') {
         e.preventDefault();
         setIsPlaying((p) => !p);
+        return;
+      }
+
+      // Frame step (, / . — Shift jumps 10 frames) & jump to start (0)
+      if (e.key === ',' || e.key === '.') {
+        e.preventDefault();
+        setIsPlaying(false);
+        const cur = projectRef.current;
+        const totalFrames = Math.max(1, cur.duration * cur.fps);
+        const stepFrames = e.shiftKey ? 10 : 1;
+        const dir = e.key === '.' ? 1 : -1;
+        const nextT = ((tRef.current + (dir * stepFrames) / totalFrames) % 1 + 1) % 1;
+        tRef.current = nextT;
+        setT(nextT);
+        return;
+      }
+
+      if (e.key === '0' && !isModKey(e)) {
+        e.preventDefault();
+        tRef.current = 0;
+        setT(0);
+        return;
+      }
+
+      // Quick panel switchers
+      if (!isModKey(e) && e.key === '1') {
+        setLeftTab('layers');
+        return;
+      }
+      if (!isModKey(e) && e.key === '2') {
+        setLeftTab('looks');
+        return;
+      }
+      if (!isModKey(e) && e.key === '3') {
+        setLeftTab('insert');
+        return;
+      }
+
+      // View & quick toggle hotkeys
+      if (!isModKey(e) && lower === 'l') {
+        updateLyric({ enabled: !projectRef.current.lyricOverlay.enabled });
+        return;
+      }
+      if (!isModKey(e) && lower === 'g') {
+        const ov = projectRef.current.lyricOverlay;
+        if (!ov.enabled) {
+          updateLyric({ enabled: true, showSafeZones: true });
+        } else {
+          updateLyric({ showSafeZones: !ov.showSafeZones });
+        }
+        return;
+      }
+      if (!isModKey(e) && lower === 'f') {
+        if (showLive) closeLive();
+        else openLive();
+        return;
+      }
+      if (!isModKey(e) && lower === 'e') {
+        setShowExport(true);
+        return;
+      }
+      if (!isModKey(e) && lower === 'v' && selectedLayerId) {
+        toggleVisible(selectedLayerId);
+        return;
+      }
+
+      // Center & Reset Rotation
+      if (!isModKey(e) && lower === 'c' && selectedLayerId) {
+        const layer = projectRef.current.layers.find((l) => l.id === selectedLayerId);
+        if (
+          layer &&
+          !layer.locked &&
+          (layer.type === 'shape' ||
+            layer.type === 'text' ||
+            layer.type === 'image' ||
+            layer.type === 'kinetic')
+        ) {
+          updateLayer(layer.id, { x: 0.5, y: 0.5 } as Partial<ShapeLayer | TextLayer | ImageLayer>);
+          notify('Centered layer', 'info');
+        }
+        return;
+      }
+      if (!isModKey(e) && lower === 'r' && selectedLayerId) {
+        const layer = projectRef.current.layers.find((l) => l.id === selectedLayerId);
+        if (layer && !layer.locked) {
+          if (layer.type === 'shader' || layer.type === 'kinetic') {
+            updateLayer(layer.id, { angle: 0 });
+          } else {
+            updateLayer(layer.id, { rotation: 0 } as Partial<ShapeLayer | TextLayer | ImageLayer>);
+          }
+          notify('Reset rotation to 0°', 'info');
+        }
         return;
       }
 
@@ -500,7 +708,14 @@ export default function App() {
         ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)
       ) {
         const layer = projectRef.current.layers.find((l) => l.id === selectedLayerId);
-        if (layer && !layer.locked && (layer.type === 'shape' || layer.type === 'text' || layer.type === 'image')) {
+        if (
+          layer &&
+          !layer.locked &&
+          (layer.type === 'shape' ||
+            layer.type === 'text' ||
+            layer.type === 'image' ||
+            layer.type === 'kinetic')
+        ) {
           e.preventDefault();
           const step = e.shiftKey ? 0.02 : 0.004;
           const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
@@ -518,14 +733,21 @@ export default function App() {
   }, [
     showLive,
     showExport,
+    showShortcuts,
     selectedLayerId,
     closeLive,
+    openLive,
     handleSaveJson,
     undo,
     redo,
     duplicateLayer,
     deleteLayer,
+    moveLayer,
+    toggleLock,
+    toggleVisible,
+    updateLyric,
     updateLayer,
+    notify,
   ]);
 
   const selectedLayer = project.layers.find((l) => l.id === selectedLayerId) ?? null;
@@ -546,12 +768,15 @@ export default function App() {
         onToggleLyricOverlay={() => updateLyric({ enabled: !project.lyricOverlay.enabled })}
         onOpenExport={() => setShowExport(true)}
         onOpenLive={openLive}
+        onOpenShortcuts={() => setShowShortcuts(true)}
         onSaveJson={handleSaveJson}
         onLoadJson={handleLoadJson}
       />
 
       <main className="studio-workspace">
         <LeftSidebar
+          activeTab={leftTab}
+          onTabChange={setLeftTab}
           layers={project.layers}
           background={resolveBackground(project)}
           selectedLayerId={selectedLayerId}
@@ -561,9 +786,11 @@ export default function App() {
           onMoveLayer={moveLayer}
           onDuplicateLayer={duplicateLayer}
           onDeleteLayer={deleteLayer}
+          onClearLayers={clearLayers}
           onApplyPreset={applyPreset}
           onAddShader={addShader}
           onAddShape={addShape}
+          onAddKinetic={addKinetic}
           onAddText={addText}
           onUploadImage={uploadImage}
         />
@@ -600,6 +827,7 @@ export default function App() {
         <RightInspector
           project={project}
           selectedLayer={selectedLayer}
+          focusTextSeq={focusTextSeq}
           onUpdateLayer={updateLayer}
           onDeleteLayer={deleteLayer}
           onUpdateProject={updateProjectPatch}
@@ -630,6 +858,8 @@ export default function App() {
           </div>
         </div>
       )}
+
+      {showShortcuts && <ShortcutsModal onClose={() => setShowShortcuts(false)} />}
 
       <Toast toasts={toasts} />
     </div>

@@ -1,6 +1,13 @@
 import { Minus, Plus } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import type { ImageLayer, Layer, Project, ShapeLayer, TextLayer } from '../types/project';
+import type {
+  ImageLayer,
+  KineticLayer,
+  Layer,
+  Project,
+  ShapeLayer,
+  TextLayer,
+} from '../types/project';
 import { clamp } from '../utils/id';
 
 interface StageProps {
@@ -82,6 +89,27 @@ function getLayerBoundsNormalized(layer: Layer, project: Project): {
       rotation: layer.rotation,
     };
   }
+  if (layer.type === 'kinetic' && layer.style !== 'marquee') {
+    const w =
+      layer.style === 'matrix-word'
+        ? 0.92 * clamp(layer.scale, 0.4, 1.04)
+        : layer.style === 'radial-ring'
+        ? 0.58 * clamp(layer.scale, 0.4, 1.4)
+        : 0.7 * clamp(layer.scale, 0.4, 1.3);
+    const h =
+      layer.style === 'radial-ring'
+        ? 0.76 * clamp(layer.scale, 0.4, 1.3)
+        : layer.style === 'matrix-word'
+        ? 0.58 * clamp(layer.scale, 0.4, 1.2)
+        : 0.48 * clamp(layer.scale, 0.4, 1.4);
+    return {
+      x: layer.x,
+      y: layer.y,
+      w: clamp(w, 0.2, 0.98),
+      h: clamp(h, 0.16, 0.94),
+      rotation: layer.angle,
+    };
+  }
   return null;
 }
 
@@ -145,9 +173,9 @@ export function Stage({
       origY: layer.y,
       origW: layer.type === 'shape' ? layer.width : 0,
       origH: layer.type === 'shape' ? layer.height : 0,
-      origScale: layer.type === 'image' ? layer.scale : 1,
+      origScale: layer.type === 'image' || layer.type === 'kinetic' ? layer.scale : 1,
       origFontSize: layer.type === 'text' ? layer.fontSize : 72,
-      origRotation: layer.rotation,
+      origRotation: layer.type === 'kinetic' ? layer.angle : layer.rotation,
       centerClientX: cx,
       centerClientY: cy,
       startAngle: Math.atan2(e.clientY - cy, e.clientX - cx),
@@ -175,9 +203,12 @@ export function Stage({
         const ang = Math.atan2(ev.clientY - d.centerClientY, ev.clientX - d.centerClientX);
         let deg = d.origRotation + ((ang - d.startAngle) * 180) / Math.PI;
         if (ev.shiftKey) deg = Math.round(deg / 15) * 15;
-        onUpdateLayerLive(d.layerId, {
-          rotation: Math.round(((deg + 180) % 360 + 360) % 360 - 180),
-        } as Partial<ShapeLayer | TextLayer | ImageLayer>);
+        const normalized = Math.round(((deg + 180) % 360 + 360) % 360 - 180);
+        if (layer.type === 'kinetic') {
+          onUpdateLayerLive(d.layerId, { angle: clamp(normalized, -45, 45) } as Partial<KineticLayer>);
+        } else {
+          onUpdateLayerLive(d.layerId, { rotation: normalized } as Partial<ShapeLayer | TextLayer | ImageLayer>);
+        }
       } else {
         const signX = d.mode === 'ne' || d.mode === 'se' ? 1 : -1;
         const signY = d.mode === 'sw' || d.mode === 'se' ? 1 : -1;
@@ -190,6 +221,11 @@ export function Stage({
           onUpdateLayerLive(d.layerId, {
             scale: clamp(d.origScale + delta, 0.06, 4),
           } as Partial<ImageLayer>);
+        } else if (layer.type === 'kinetic') {
+          const delta = (dx * signX + dy * signY) * 1.2;
+          onUpdateLayerLive(d.layerId, {
+            scale: clamp(+(d.origScale + delta).toFixed(2), 0.4, 2.0),
+          } as Partial<KineticLayer>);
         } else if (layer.type === 'text') {
           const delta = (dx * signX + dy * signY) * 260;
           onUpdateLayerLive(d.layerId, {

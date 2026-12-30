@@ -1,4 +1,4 @@
-import { FolderOpen, Maximize2, Redo2, Save, Undo2 } from 'lucide-react';
+import { FolderOpen, Keyboard, Maximize2, Redo2, Save, Undo2 } from 'lucide-react';
 import { useRef } from 'react';
 import { RESOLUTION_PRESETS } from '../data/presets';
 import type { Project } from '../types/project';
@@ -15,6 +15,7 @@ interface HeaderProps {
   onToggleLyricOverlay: () => void;
   onOpenExport: () => void;
   onOpenLive: () => void;
+  onOpenShortcuts: () => void;
   onSaveJson: () => void;
   onLoadJson: (file: File) => void;
 }
@@ -30,6 +31,7 @@ export function Header({
   onToggleLyricOverlay,
   onOpenExport,
   onOpenLive,
+  onOpenShortcuts,
   onSaveJson,
   onLoadJson,
 }: HeaderProps) {
@@ -127,6 +129,15 @@ export function Header({
           aria-label="Save project"
         >
           <Save size={14} />
+        </button>
+
+        <button
+          className="header-cell-btn"
+          onClick={onOpenShortcuts}
+          title="Keyboard shortcuts (?)"
+          aria-label="Keyboard shortcuts"
+        >
+          <Keyboard size={14} />
         </button>
 
         <button

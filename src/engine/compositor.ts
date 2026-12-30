@@ -3,6 +3,7 @@ import type {
   BackgroundConfig,
   BlendMode,
   ImageLayer,
+  KineticLayer,
   Layer,
   LyricOverlayConfig,
   MotionPreset,
@@ -83,12 +84,16 @@ export class AuroraCompositor {
   private grainCanvas: HTMLCanvasElement;
   private scratchCanvas: HTMLCanvasElement;
   private scratchCtx: CanvasRenderingContext2D | null;
+  private kineticCanvas: HTMLCanvasElement;
+  private kineticCtx: CanvasRenderingContext2D | null;
 
   constructor() {
     this.shaderEngine = new ShaderEngine();
     this.grainCanvas = this.createGrainTile(256);
     this.scratchCanvas = document.createElement('canvas');
     this.scratchCtx = this.scratchCanvas.getContext('2d', { willReadFrequently: true });
+    this.kineticCanvas = document.createElement('canvas');
+    this.kineticCtx = this.kineticCanvas.getContext('2d');
   }
 
   private createGrainTile(size: number): HTMLCanvasElement {
@@ -313,6 +318,8 @@ export class AuroraCompositor {
         this.drawShapeLayer(ctx, layer, width, height, unit, t);
       } else if (layer.type === 'text') {
         this.drawTextLayer(ctx, layer, width, height, unit, t);
+      } else if (layer.type === 'kinetic') {
+        this.drawKineticLayer(ctx, layer, width, height, unit, t);
       } else if (layer.type === 'image') {
         this.drawImageLayer(ctx, layer, width, height, unit, t);
       }
@@ -629,6 +636,275 @@ export class AuroraCompositor {
       const y = startY + i * lineStep;
       ctx.fillText(line, 0, y);
     });
+  }
+
+  private drawKineticLayer(
+    ctx: CanvasRenderingContext2D,
+    layer: KineticLayer,
+    width: number,
+    height: number,
+    unit: number,
+    t: number
+  ): void {
+    const wrappedT = ((t % 1) + 1) % 1;
+    const cycles = Math.max(1, Math.round(layer.cycles));
+    const phase = TAU * wrappedT * cycles;
+    const dirSign = layer.reverse ? -1 : 1;
+    const rawText = (layer.text ?? '').trim();
+    if (!rawText) return;
+    const displayText = layer.uppercase ? rawText.toUpperCase() : rawText;
+
+    if (layer.style === 'marquee') {
+      ctx.save();
+      ctx.translate(layer.x * width, layer.y * height);
+      ctx.rotate((layer.angle * Math.PI) / 180);
+
+      const rows = Math.max(3, Math.min(12, Math.round(layer.rows)));
+      const diag = Math.sqrt(width * width + height * height) * 1.15;
+      const fontSize = Math.max(18, (height / rows) * 0.82 * layer.scale);
+      const lineStep = fontSize * (0.94 + layer.spacing * 0.28);
+      const totalH = (rows - 1) * lineStep;
+
+      ctx.font = `${layer.italic ? 'italic ' : ''}${layer.fontWeight} ${fontSize}px ${layer.fontFamily}`;
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'left';
+
+      const phrase = `${displayText}  `;
+      const gapExtra = fontSize * Math.max(0.08, layer.spacing * 0.42);
+      const unitW = Math.max(fontSize * 1.5, ctx.measureText(phrase).width + gapExtra);
+      const copies = Math.ceil(diag / unitW) + 3;
+
+      if (layer.glowBlur > 0.2) {
+        ctx.shadowBlur = layer.glowBlur * unit;
+        ctx.shadowColor = layer.accentColor || layer.color;
+      }
+
+      for (let r = 0; r < rows; r++) {
+        const baseY = -totalH / 2 + r * lineStep;
+        const rowDir = (r % 2 === 0 ? 1 : -1) * dirSign;
+        const shift = ((rowDir * wrappedT * cycles) % 1 + 1) % 1;
+        const startX = -diag / 2 - shift * unitW;
+        const isOutline = layer.outlineAlternate && r % 2 === 1;
+
+        for (let c = 0; c < copies; c++) {
+          const px = startX + c * unitW;
+          const waveY =
+            layer.warp > 0.01
+              ? Math.sin((px / Math.max(1, width)) * Math.PI * 1.65 + phase * rowDir * 0.5 + r * 0.35) *
+                fontSize *
+                layer.warp *
+                0.75
+              : 0;
+
+          if (isOutline) {
+            ctx.strokeStyle = layer.accentColor || layer.color;
+            ctx.lineWidth = Math.max(1.2, fontSize * 0.028);
+            ctx.strokeText(displayText, px, baseY + waveY);
+          } else {
+            ctx.fillStyle = layer.color;
+            ctx.fillText(displayText, px, baseY + waveY);
+          }
+        }
+      }
+      ctx.restore();
+      return;
+    }
+
+    if (layer.style === 'matrix-word') {
+      // Render scrolling micro-text / LED dots / brick bars masked inside a giant hero word
+      if (this.kineticCanvas.width !== width || this.kineticCanvas.height !== height) {
+        this.kineticCanvas.width = width;
+        this.kineticCanvas.height = height;
+      }
+      const kctx = this.kineticCtx;
+      if (!kctx) return;
+
+      kctx.save();
+      kctx.clearRect(0, 0, width, height);
+      kctx.globalCompositeOperation = 'source-over';
+      kctx.globalAlpha = 1;
+
+      const fillMode = layer.matrixFill || 'micro-text';
+
+      if (fillMode === 'micro-text') {
+        const microBase = ((layer.secondaryText ?? '').trim() || `${displayText} ·`) + '  ';
+        const microStr = layer.uppercase ? microBase.toUpperCase() : microBase;
+        const cellH = Math.max(6, Math.round(18 * unit * Math.max(0.55, 1.4 - layer.spacing * 0.5)));
+        kctx.font = `700 ${Math.round(cellH * 0.85)}px 'IBM Plex Mono', monospace`;
+        kctx.textBaseline = 'middle';
+        kctx.textAlign = 'left';
+        const chunkW = Math.max(60 * unit, kctx.measureText(microStr).width);
+        const rows = Math.ceil(height / cellH) + 1;
+        const cols = Math.ceil(width / chunkW) + 3;
+
+        for (let r = 0; r < rows; r++) {
+          const y = r * cellH + cellH / 2;
+          const rowDir = (r % 2 === 0 ? 1 : -1) * dirSign;
+          const shift = ((rowDir * wrappedT * cycles + r * 0.13) % 1 + 1) % 1;
+          const lum = 0.68 + 0.32 * Math.sin(phase + r * 0.55);
+          kctx.fillStyle = r % 3 === 0 ? layer.accentColor || layer.color : layer.color;
+          kctx.globalAlpha = lum;
+          for (let c = 0; c < cols; c++) {
+            kctx.fillText(microStr, -shift * chunkW + c * chunkW, y);
+          }
+        }
+      } else if (fillMode === 'dots') {
+        const pitch = Math.max(6, Math.round(20 * unit * (0.65 + layer.spacing * 0.65)));
+        const rad = pitch * 0.32;
+        const cols = Math.ceil(width / pitch) + 1;
+        const rows = Math.ceil(height / pitch) + 1;
+        for (let r = 0; r < rows; r++) {
+          for (let c = 0; c < cols; c++) {
+            const pulse = 0.5 + 0.5 * Math.sin(phase + c * 0.25 - r * 0.32);
+            kctx.fillStyle = pulse > 0.65 ? layer.accentColor || layer.color : layer.color;
+            kctx.globalAlpha = 0.45 + 0.55 * pulse;
+            kctx.beginPath();
+            kctx.arc(c * pitch + pitch * 0.5, r * pitch + pitch * 0.5, rad * (0.72 + 0.28 * pulse), 0, TAU);
+            kctx.fill();
+          }
+        }
+      } else {
+        // Horizontal LED brick bars
+        const rowH = Math.max(5, Math.round(14 * unit * (0.7 + layer.spacing * 0.5)));
+        const barW = Math.max(18, Math.round(46 * unit));
+        const gap = Math.max(3, Math.round(6 * unit));
+        const rows = Math.ceil(height / rowH) + 1;
+        const cols = Math.ceil(width / (barW + gap)) + 3;
+        for (let r = 0; r < rows; r++) {
+          const rowDir = (r % 2 === 0 ? 1 : -1) * dirSign;
+          const shift = ((rowDir * wrappedT * cycles + r * 0.17) % 1 + 1) % 1;
+          for (let c = 0; c < cols; c++) {
+            const pulse = 0.4 + 0.6 * Math.sin(phase + c * 0.45 + r * 0.6);
+            kctx.fillStyle = pulse > 0.7 ? layer.accentColor || layer.color : layer.color;
+            kctx.globalAlpha = pulse;
+            const x = -shift * (barW + gap) + c * (barW + gap);
+            kctx.fillRect(x, r * rowH + 1, barW, Math.max(2, rowH * 0.68));
+          }
+        }
+      }
+
+      // Punch the giant hero word silhouette out of the matrix texture
+      kctx.globalCompositeOperation = 'destination-in';
+      kctx.globalAlpha = 1;
+      const baseFontSize = Math.min(height * 0.72, width * 0.34) * layer.scale;
+      kctx.font = `${layer.italic ? 'italic ' : ''}${layer.fontWeight} ${baseFontSize}px ${layer.fontFamily}`;
+      kctx.textAlign = 'center';
+      kctx.textBaseline = 'middle';
+
+      // Auto-fit so long words like "HALLELUJAH" stay framed cleanly inside the LED wall
+      const measuredW = Math.max(1, kctx.measureText(displayText).width);
+      const fitScale = Math.min(1.2, (width * 0.88 * Math.min(1.15, layer.scale)) / measuredW);
+      const finalFontSize = Math.max(24, baseFontSize * fitScale);
+
+      kctx.save();
+      kctx.translate(layer.x * width, layer.y * height);
+      kctx.rotate((layer.angle * Math.PI) / 180);
+      kctx.font = `${layer.italic ? 'italic ' : ''}${layer.fontWeight} ${finalFontSize}px ${layer.fontFamily}`;
+      kctx.fillStyle = '#ffffff';
+      kctx.fillText(displayText, 0, 0);
+      kctx.restore();
+      kctx.restore();
+
+      // Composite onto main stage with crisp glow
+      ctx.save();
+      if (layer.glowBlur > 0.2) {
+        ctx.shadowBlur = layer.glowBlur * unit;
+        ctx.shadowColor = layer.accentColor || layer.color;
+      }
+      ctx.drawImage(this.kineticCanvas, 0, 0, width, height);
+      ctx.restore();
+      return;
+    }
+
+    if (layer.style === 'editorial-stack') {
+      // Dramatic stacked high-contrast serif display (like "BACKGROUND / WORSHIP")
+      const breathe = 1 + Math.sin(phase) * 0.018 * Math.max(0.2, layer.warp + 0.5);
+      ctx.save();
+      ctx.translate(layer.x * width, layer.y * height);
+      ctx.rotate((layer.angle * Math.PI) / 180);
+      ctx.scale(breathe, breathe);
+
+      const line1 = displayText;
+      const line2 = layer.secondaryText
+        ? layer.uppercase
+          ? layer.secondaryText.toUpperCase()
+          : layer.secondaryText
+        : '';
+
+      const f1 = Math.max(20, 152 * unit * layer.scale);
+      const f2 = Math.max(24, 188 * unit * layer.scale);
+      const tracking = (layer.spacing - 0.5) * 0.14;
+      const canLS = 'letterSpacing' in ctx;
+
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      if (layer.glowBlur > 0.2) {
+        ctx.shadowBlur = layer.glowBlur * unit;
+        ctx.shadowColor = layer.accentColor || 'rgba(0,0,0,0.6)';
+      }
+
+      if (line2) {
+        if (canLS) {
+          (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = `${tracking * f1}px`;
+        }
+        ctx.font = `${layer.italic ? 'italic ' : ''}${Math.min(700, layer.fontWeight)} ${f1 * 0.68}px ${layer.fontFamily}`;
+        ctx.fillStyle = layer.color;
+        ctx.fillText(line1, 0, -f2 * 0.36);
+
+        if (canLS) {
+          (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = `${tracking * f2}px`;
+        }
+        ctx.font = `${layer.italic ? 'italic ' : ''}${layer.fontWeight} ${f2}px ${layer.fontFamily}`;
+        ctx.fillStyle = layer.accentColor || layer.color;
+        ctx.fillText(line2, 0, f2 * 0.22);
+      } else {
+        if (canLS) {
+          (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = `${tracking * f2}px`;
+        }
+        ctx.font = `${layer.italic ? 'italic ' : ''}${layer.fontWeight} ${f2}px ${layer.fontFamily}`;
+        ctx.fillStyle = layer.color;
+        ctx.fillText(line1, 0, 0);
+      }
+      ctx.restore();
+      return;
+    }
+
+    // radial-ring: concentric rotating LED halo text rings
+    ctx.save();
+    ctx.translate(layer.x * width, layer.y * height);
+    ctx.rotate((layer.angle * Math.PI) / 180);
+    const rings = Math.max(1, Math.min(3, Math.round(layer.rows)));
+    const baseRadius = Math.min(width, height) * 0.26 * layer.scale;
+    const phrase = `${displayText} · `.repeat(2);
+    const chars = [...phrase];
+
+    if (layer.glowBlur > 0.2) {
+      ctx.shadowBlur = layer.glowBlur * unit;
+      ctx.shadowColor = layer.accentColor || layer.color;
+    }
+
+    for (let ring = 0; ring < rings; ring++) {
+      const r = baseRadius + ring * (72 * unit * (0.7 + layer.spacing * 0.5));
+      const fSize = Math.max(10, (38 - ring * 5) * unit * Math.min(1.4, layer.scale));
+      const ringDir = (ring % 2 === 0 ? 1 : -1) * dirSign;
+      const rotBase = ringDir * phase;
+
+      ctx.font = `${layer.italic ? 'italic ' : ''}${layer.fontWeight} ${fSize}px ${layer.fontFamily}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = ring % 2 === 1 ? layer.accentColor || layer.color : layer.color;
+
+      const step = TAU / Math.max(1, chars.length);
+      for (let i = 0; i < chars.length; i++) {
+        const a = rotBase + i * step;
+        ctx.save();
+        ctx.rotate(a);
+        ctx.translate(0, -r);
+        ctx.fillText(chars[i], 0, 0);
+        ctx.restore();
+      }
+    }
+    ctx.restore();
   }
 
   private drawImageLayer(

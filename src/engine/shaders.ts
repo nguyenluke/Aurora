@@ -607,6 +607,128 @@ void main() {
 }
 `;
 
+const SPOTLIGHTS_SHADER = `${COMMON_GLSL}
+void main() {
+  float aspect = uResolution.x / max(uResolution.y, 1.0);
+  float phase = TAU * uT * max(1.0, floor(uCycles + 0.5));
+  vec3 col = uTransparent > 0.5 ? vec3(0.0) : uColor0;
+  float alphaAccum = 0.0;
+
+  // Concert stage truss moving-head spotlights sweeping down from top edge
+  int beamCount = 6;
+  float spreadScale = mix(0.18, 0.42, uDensity);
+  for (int i = 0; i < 6; i++) {
+    float fi = float(i);
+    float normX = (fi + 0.5) / float(beamCount);
+    float srcX = mix(0.1, 0.9, normX) + (uOrigin.x - 0.5) * 0.4;
+    float srcY = 1.04 + (uOrigin.y - 0.05) * 0.12;
+
+    // Alternating seamless pan sweep
+    float dir = mod(fi, 2.0) < 0.5 ? 1.0 : -1.0;
+    float baseTilt = (normX - 0.5) * -0.55;
+    float pan = baseTilt + sin(phase + fi * 1.05 + uSeed * 0.17) * spreadScale * dir + uAngle * 0.35;
+
+    vec2 delta = vec2((vUv.x - srcX) * aspect, vUv.y - srcY);
+    vec2 dirVec = normalize(vec2(sin(pan), -cos(pan)));
+    float along = dot(delta, dirVec);
+    if (along <= 0.0) continue;
+
+    float perp = abs(dot(delta, vec2(-dirVec.y, dirVec.x)));
+    float coneWidth = (0.022 + along * mix(0.11, 0.28, uSoftness)) * max(uScale, 0.45);
+    float beam = exp(-pow(perp / max(coneWidth, 0.005), 1.65));
+
+    // Crisp hot filament bulb flare at truss mount
+    float bulbDist = length(delta);
+    float bulb = exp(-bulbDist * 14.0) * 1.55;
+
+    // Atmospheric volumetric haze breakup
+    float haze = 0.7 + 0.5 * fbm3(vec3(vUv.x * 3.5 + cos(phase) * 0.35, vUv.y * 2.2 - sin(phase) * 0.25, fi + uSeed * 0.2));
+    float falloff = exp(-along * mix(1.0, 0.48, uSoftness));
+    float energy = (beam * haze * falloff * 0.72 + bulb * 0.85) * uIntensity;
+
+    // Alternate primary/secondary fixture colors like a real stage rig
+    vec3 fixtureCol = mod(fi, 2.0) < 0.5 ? uColor1 : uColor2;
+    fixtureCol = mix(fixtureCol, uColor3, clamp(bulb * 0.8 + beam * falloff * 0.35, 0.0, 1.0));
+    col += fixtureCol * energy;
+    alphaAccum += energy * 0.72;
+  }
+
+  // Subtle floor bounce haze near bottom edge
+  float floorBounce = exp(-vUv.y * 4.2) * 0.18 * uIntensity;
+  col += mix(uColor1, uColor2, 0.5) * floorBounce;
+  alphaAccum += floorBounce;
+
+  fragColor = finishColor(col, clamp(alphaAccum, 0.0, 1.0));
+}
+`;
+
+const LED_GRID_SHADER = `${COMMON_GLSL}
+void main() {
+  float aspect = uResolution.x / max(uResolution.y, 1.0);
+  float phase = TAU * uT * max(1.0, floor(uCycles + 0.5));
+
+  // Crisp LED panel pixel pitch + subtle travelling scan wave
+  float cellsY = mix(28.0, 96.0, uDensity) / max(uScale, 0.35);
+  vec2 gridUv = vec2(vUv.x * aspect, vUv.y) * cellsY;
+  vec2 id = floor(gridUv);
+  vec2 gv = fract(gridUv) - 0.5;
+
+  float dotR = mix(0.32, 0.44, uSoftness);
+  float dist = length(gv);
+  float dotMask = smoothstep(dotR, max(0.05, dotR - 0.12), dist);
+
+  // Subtle horizontal scanlines + slow sweeping vertical refresh shimmer
+  float scan = 0.72 + 0.28 * sin(vUv.y * cellsY * TAU);
+  float wave = 0.55 + 0.45 * sin((vUv.y - uT * max(1.0, floor(uCycles + 0.5))) * TAU * 2.0);
+  float twinkle = 0.78 + 0.22 * sin(phase * 2.0 + hash21(id + uSeed) * TAU);
+
+  float cellPulse = dotMask * scan * mix(0.7, 1.15, wave) * twinkle;
+  float bandMask = smoothstep(0.0, 0.15, vUv.y) * smoothstep(1.0, 0.85, vUv.y);
+  float energy = cellPulse * (0.28 + 0.72 * bandMask) * uIntensity * 0.55;
+
+  vec3 dotCol = mix(uColor1, uColor2, hash21(id * 0.37 + uSeed));
+  dotCol = mix(dotCol, uColor3, wave * 0.35);
+  vec3 col = uTransparent > 0.5 ? dotCol * energy : (uColor0 + dotCol * energy);
+
+  // Slight dark grid seam alpha when opaque
+  float alpha = uTransparent > 0.5 ? clamp(energy * 0.9, 0.0, 1.0) : 1.0;
+  fragColor = finishColor(col, alpha);
+}
+`;
+
+const STROBE_BARS_SHADER = `${COMMON_GLSL}
+void main() {
+  float aspect = uResolution.x / max(uResolution.y, 1.0);
+  vec2 p = vUv - uOrigin;
+  p.x *= aspect;
+  p = rotate2D(p, uAngle) / max(uScale, 0.3);
+
+  float tNorm = fract(uT * max(1.0, floor(uCycles + 0.5)));
+  float phase = TAU * tNorm;
+  float count = mix(3.0, 11.0, uDensity);
+
+  // Seamless sliding architectural light bars
+  float coord = p.y * count + tNorm * 2.0;
+  float cell = floor(coord);
+  float f = fract(coord) - 0.5;
+  float width = mix(0.08, 0.34, uSoftness);
+  float bar = exp(-pow(abs(f) / max(width, 0.01), 2.4));
+
+  float modWave = 0.5 + 0.5 * sin(phase + cell * 1.15 + uSeed * 0.3);
+  float hMask = smoothstep(1.3, 0.15, abs(p.x * (0.8 + 0.3 * modWave)));
+  float e = bar * mix(0.32, 1.0, modWave) * hMask * uIntensity;
+
+  // Crisp glowing center line inside each light bar
+  float core = exp(-pow(abs(f) / max(width * 0.18, 0.004), 2.0)) * hMask * modWave * uIntensity * 0.65;
+
+  vec3 barCol = mix(uColor1, uColor2, fract(cell * 0.31 + 0.2));
+  vec3 outCol = barCol * e + uColor3 * core;
+  vec3 col = uTransparent > 0.5 ? outCol : (uColor0 + outCol);
+
+  fragColor = finishColor(col, clamp((e + core) * 0.72, 0.0, 1.0));
+}
+`;
+
 export const SHADER_SOURCES: Record<ShaderKind, string> = {
   aurora: AURORA_SHADER,
   liquid: LIQUID_SHADER,
@@ -619,6 +741,9 @@ export const SHADER_SOURCES: Record<ShaderKind, string> = {
   rings: RINGS_SHADER,
   mesh: MESH_SHADER,
   horizon: HORIZON_SHADER,
+  spotlights: SPOTLIGHTS_SHADER,
+  'led-grid': LED_GRID_SHADER,
+  'strobe-bars': STROBE_BARS_SHADER,
 };
 
 export const SHADER_META: Record<
@@ -679,5 +804,20 @@ export const SHADER_META: Record<
     label: 'Horizon Bloom',
     description: 'Calm sky glow & rippled water reflection',
     defaultTransparent: false,
+  },
+  spotlights: {
+    label: 'Stage Spotlights',
+    description: 'Sweeping concert truss beams & floor haze',
+    defaultTransparent: true,
+  },
+  'led-grid': {
+    label: 'LED Pixel Grid',
+    description: 'Stage LED dot-matrix & scanline overlay',
+    defaultTransparent: true,
+  },
+  'strobe-bars': {
+    label: 'Kinetic Light Bars',
+    description: 'Sliding architectural bars for praise sets',
+    defaultTransparent: true,
   },
 };

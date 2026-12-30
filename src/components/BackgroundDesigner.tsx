@@ -181,6 +181,12 @@ export function BackgroundDesigner({ background, onChange }: BackgroundDesignerP
                   max={100}
                   step={1}
                   value={stop.position}
+                  title="Double-click to reset stop evenly"
+                  onDoubleClick={() => {
+                    const idx = background.stops.findIndex((s) => s.id === stop.id);
+                    const evenPos = Math.round((idx / Math.max(1, background.stops.length - 1)) * 100);
+                    updateStop(stop.id, { position: evenPos });
+                  }}
                   onChange={(e) => updateStop(stop.id, { position: Number(e.target.value) })}
                 />
                 <span className="stop-pos">{stop.position}%</span>
@@ -198,7 +204,12 @@ export function BackgroundDesigner({ background, onChange }: BackgroundDesignerP
 
           {background.mode === 'linear' ? (
             <div className="field-row">
-              <div className="field-label-line">
+              <div
+                className="field-label-line"
+                onDoubleClick={() => onChange({ ...background, angle: 135 })}
+                title="Double-click to reset (135°)"
+                style={{ cursor: 'pointer' }}
+              >
                 <span>Angle</span>
                 <span className="field-val">{background.angle}°</span>
               </div>
@@ -209,13 +220,20 @@ export function BackgroundDesigner({ background, onChange }: BackgroundDesignerP
                 max={360}
                 step={1}
                 value={background.angle}
+                title="Double-click to reset (135°)"
+                onDoubleClick={() => onChange({ ...background, angle: 135 })}
                 onChange={(e) => onChange({ ...background, angle: Number(e.target.value) })}
               />
             </div>
           ) : (
             <div className="field-grid-2">
               <div className="field-row">
-                <div className="field-label-line">
+                <div
+                  className="field-label-line"
+                  onDoubleClick={() => onChange({ ...background, centerX: 0.5 })}
+                  title="Double-click to reset (50%)"
+                  style={{ cursor: 'pointer' }}
+                >
                   <span>Center X</span>
                   <span className="field-val">{Math.round(background.centerX * 100)}%</span>
                 </div>
@@ -226,11 +244,18 @@ export function BackgroundDesigner({ background, onChange }: BackgroundDesignerP
                   max={1}
                   step={0.01}
                   value={background.centerX}
+                  title="Double-click to reset (50%)"
+                  onDoubleClick={() => onChange({ ...background, centerX: 0.5 })}
                   onChange={(e) => onChange({ ...background, centerX: parseFloat(e.target.value) })}
                 />
               </div>
               <div className="field-row">
-                <div className="field-label-line">
+                <div
+                  className="field-label-line"
+                  onDoubleClick={() => onChange({ ...background, centerY: 0.42 })}
+                  title="Double-click to reset (42%)"
+                  style={{ cursor: 'pointer' }}
+                >
                   <span>Center Y</span>
                   <span className="field-val">{Math.round(background.centerY * 100)}%</span>
                 </div>
@@ -241,11 +266,18 @@ export function BackgroundDesigner({ background, onChange }: BackgroundDesignerP
                   max={1}
                   step={0.01}
                   value={background.centerY}
+                  title="Double-click to reset (42%)"
+                  onDoubleClick={() => onChange({ ...background, centerY: 0.42 })}
                   onChange={(e) => onChange({ ...background, centerY: parseFloat(e.target.value) })}
                 />
               </div>
               <div className="field-row" style={{ gridColumn: '1 / -1' }}>
-                <div className="field-label-line">
+                <div
+                  className="field-label-line"
+                  onDoubleClick={() => onChange({ ...background, radius: 0.95 })}
+                  title="Double-click to reset (95%)"
+                  style={{ cursor: 'pointer' }}
+                >
                   <span>Spread</span>
                   <span className="field-val">{Math.round(background.radius * 100)}%</span>
                 </div>
@@ -256,6 +288,8 @@ export function BackgroundDesigner({ background, onChange }: BackgroundDesignerP
                   max={1.8}
                   step={0.02}
                   value={background.radius}
+                  title="Double-click to reset (95%)"
+                  onDoubleClick={() => onChange({ ...background, radius: 0.95 })}
                   onChange={(e) => onChange({ ...background, radius: parseFloat(e.target.value) })}
                 />
               </div>
@@ -293,7 +327,12 @@ export function BackgroundDesigner({ background, onChange }: BackgroundDesignerP
             ))}
           </div>
           <div className="field-row">
-            <div className="field-label-line">
+            <div
+              className="field-label-line"
+              onDoubleClick={() => onChange({ ...background, meshSoftness: 0.72 })}
+              title="Double-click to reset (72%)"
+              style={{ cursor: 'pointer' }}
+            >
               <span>Blend Softness</span>
               <span className="field-val">{Math.round(background.meshSoftness * 100)}%</span>
             </div>
@@ -304,6 +343,8 @@ export function BackgroundDesigner({ background, onChange }: BackgroundDesignerP
               max={1}
               step={0.02}
               value={background.meshSoftness}
+              title="Double-click to reset (72%)"
+              onDoubleClick={() => onChange({ ...background, meshSoftness: 0.72 })}
               onChange={(e) =>
                 onChange({ ...background, meshSoftness: parseFloat(e.target.value) })
               }

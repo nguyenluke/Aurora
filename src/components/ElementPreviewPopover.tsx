@@ -1,5 +1,7 @@
 import { useEffect, useRef } from 'react';
 import {
+  createCountdownLayer,
+  createKineticLayer,
   createLowerThirdLayer,
   createScriptureLayer,
   createShaderLayer,
@@ -7,12 +9,26 @@ import {
   createTextLayer,
 } from '../data/presets';
 import { AuroraCompositor } from '../engine/compositor';
-import type { BackgroundConfig, Project, ShaderKind, ShapeKind } from '../types/project';
+import type {
+  BackgroundConfig,
+  KineticKind,
+  Project,
+  ShaderKind,
+  ShapeKind,
+} from '../types/project';
 
 export type PreviewTarget =
   | { kind: 'shader'; id: ShaderKind; title: string; subtitle: string; tag: string; top: number }
   | { kind: 'shape'; id: ShapeKind; title: string; subtitle: string; tag: string; top: number }
-  | { kind: 'text'; id: 'title' | 'scripture' | 'lower-third'; title: string; subtitle: string; tag: string; top: number };
+  | { kind: 'kinetic'; id: KineticKind; title: string; subtitle: string; tag: string; top: number }
+  | {
+      kind: 'text';
+      id: 'title' | 'scripture' | 'lower-third' | 'countdown';
+      title: string;
+      subtitle: string;
+      tag: string;
+      top: number;
+    };
 
 interface ElementPreviewPopoverProps {
   target: PreviewTarget | null;
@@ -22,11 +38,6 @@ interface ElementPreviewPopoverProps {
 const PREVIEW_W = 240;
 const PREVIEW_H = 135;
 
-/**
- * Live WebGL2 / Canvas2D floating preview card rendered directly next to the
- * Insert list so users see exactly how each element looks before adding it.
- * Uses a single lazily-created AuroraCompositor instance to avoid context churn.
- */
 export function ElementPreviewPopover({ target, background }: ElementPreviewPopoverProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const compositorRef = useRef<AuroraCompositor | null>(null);
@@ -60,7 +71,7 @@ export function ElementPreviewPopover({ target, background }: ElementPreviewPopo
       backgroundColor: bgRef.current.solidColor,
       background: bgRef.current,
       fx: {
-        vignette: 0.25,
+        vignette: 0.28,
         centerDim: 0,
         grain: 0,
         brightness: 1,
@@ -91,14 +102,18 @@ export function ElementPreviewPopover({ target, background }: ElementPreviewPopo
         : target.kind === 'shape'
         ? createShapeLayer(target.id, {
             opacity: target.id === 'wave-divider' ? 0.85 : 0.92,
-            strokeWidth: Math.max(3, 3.5),
+            strokeWidth: 3.5,
             fillColor: '#ece9e2',
             strokeColor: '#ece9e2',
           })
+        : target.kind === 'kinetic'
+        ? createKineticLayer(target.id, { opacity: 0.96 })
         : target.id === 'scripture'
         ? createScriptureLayer()
         : target.id === 'lower-third'
         ? createLowerThirdLayer()
+        : target.id === 'countdown'
+        ? createCountdownLayer()
         : createTextLayer();
 
     const render = (now: number) => {
@@ -133,11 +148,7 @@ export function ElementPreviewPopover({ target, background }: ElementPreviewPopo
   const clampedTop = Math.max(54, Math.min(window.innerHeight - 210, target.top - 48));
 
   return (
-    <div
-      className="element-preview-popover"
-      style={{ top: clampedTop }}
-      aria-hidden="true"
-    >
+    <div className="element-preview-popover" style={{ top: clampedTop }} aria-hidden="true">
       <div className="element-preview-canvas-wrap">
         <canvas ref={canvasRef} width={PREVIEW_W} height={PREVIEW_H} />
         <span className="element-preview-tag">{target.tag}</span>

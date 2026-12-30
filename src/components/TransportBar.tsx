@@ -62,6 +62,8 @@ export function TransportBar({
           max={1}
           step={0.001}
           value={t}
+          title="Double-click to jump to frame 0"
+          onDoubleClick={onRestart}
           onChange={(e) => onSeek(parseFloat(e.target.value))}
           aria-label="Loop playback position"
         />

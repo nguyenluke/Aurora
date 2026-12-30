@@ -20,7 +20,18 @@ export type ShaderKind =
   | 'starfield'
   | 'rings'
   | 'mesh'
-  | 'horizon';
+  | 'horizon'
+  | 'spotlights'
+  | 'led-grid'
+  | 'strobe-bars';
+
+export type KineticKind =
+  | 'marquee'
+  | 'matrix-word'
+  | 'editorial-stack'
+  | 'radial-ring';
+
+export type MatrixFillStyle = 'micro-text' | 'dots' | 'bars';
 
 export type ShapeKind =
   | 'circle'
@@ -161,7 +172,47 @@ export interface ImageLayer extends BaseLayer {
   motionCycles: number;
 }
 
-export type Layer = ShaderLayer | ShapeLayer | TextLayer | ImageLayer;
+export interface KineticLayer extends BaseLayer {
+  type: 'kinetic';
+  style: KineticKind;
+  /** Main display word or phrase (for marquee, matrix-word, radial-ring, or line 1 of editorial) */
+  text: string;
+  /** Optional secondary line or micro-text fill pattern string */
+  secondaryText: string;
+  fontFamily: string;
+  fontWeight: number;
+  color: string;
+  accentColor: string;
+  /** Fill style for matrix-word LED mask */
+  matrixFill: MatrixFillStyle;
+  /** Alternating hollow outlined rows for marquee */
+  outlineAlternate: boolean;
+  /** Subtle uppercase transform */
+  uppercase: boolean;
+  /** Italic style */
+  italic: boolean;
+  /** Row count for marquee (3..12) or ring count for radial-ring (1..3) */
+  rows: number;
+  /** Scale multiplier (0.4..2.2) */
+  scale: number;
+  /** Rotation angle in degrees (-45..45 for marquee, -180..180 general) */
+  angle: number;
+  /** Horizontal/vertical wave warp amount (0..1) */
+  warp: number;
+  /** Gap spacing between repetitions (0.1..1.5) */
+  spacing: number;
+  /** Normalized center X/Y (0..1) */
+  x: number;
+  y: number;
+  /** Glow blur at 1920 reference width */
+  glowBlur: number;
+  /** Integer seamless cycles over loop duration (1..4) */
+  cycles: number;
+  /** Reverse scroll/rotation direction */
+  reverse: boolean;
+}
+
+export type Layer = ShaderLayer | ShapeLayer | TextLayer | ImageLayer | KineticLayer;
 
 export interface GlobalFX {
   /** Subtle radial darkening around edges (0..1) */
