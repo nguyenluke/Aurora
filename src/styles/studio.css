@@ -498,7 +498,13 @@ select {
 }
 
 /* Flush Layer Stack Rows (zero cards-inside-cards!) */
+body.layer-reordering {
+  cursor: grabbing !important;
+  user-select: none;
+}
+
 .layer-item {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -507,9 +513,35 @@ select {
   border-left: 2px solid transparent;
   background: transparent;
   cursor: pointer;
-  overflow: hidden;
+  overflow: visible;
   min-width: 0;
-  transition: background 0.1s;
+  transition: background 0.1s, opacity 0.12s;
+}
+.layer-item.draggable {
+  cursor: grab;
+  touch-action: none;
+}
+.layer-item.dragging {
+  opacity: 0.4;
+  background: var(--surface-3);
+  cursor: grabbing;
+}
+.layer-item.drop-before::before,
+.layer-item.drop-after::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--signal);
+  z-index: 5;
+  pointer-events: none;
+}
+.layer-item.drop-before::before {
+  top: -1px;
+}
+.layer-item.drop-after::after {
+  bottom: -1px;
 }
 .layer-item:hover {
   background: var(--surface-2);
@@ -522,13 +554,33 @@ select {
   opacity: 0.42;
 }
 
+.layer-index-slot {
+  width: 18px;
+  height: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  flex-shrink: 0;
+}
 .layer-index {
   font-family: var(--font-mono);
   font-size: 10px;
   color: var(--ink-3);
   font-variant-numeric: tabular-nums;
-  width: 18px;
-  flex-shrink: 0;
+}
+.layer-grip {
+  display: none;
+  color: var(--ink-3);
+  margin-left: -2px;
+}
+.layer-item.draggable:hover .layer-index,
+.layer-item.dragging .layer-index {
+  display: none;
+}
+.layer-item.draggable:hover .layer-grip,
+.layer-item.dragging .layer-grip {
+  display: block;
+  color: var(--ink-2);
 }
 .layer-item.selected .layer-index {
   color: var(--signal);
@@ -1042,6 +1094,29 @@ select {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   font-size: 10.5px;
+}
+.field-val.editable {
+  cursor: text;
+  border-bottom: 1px dashed transparent;
+  padding: 0 2px;
+}
+.field-val.editable:hover {
+  border-bottom-color: var(--rule-strong);
+  color: var(--signal);
+}
+.field-val-input {
+  width: 58px;
+  height: 17px;
+  background: var(--surface-0);
+  border: 1px solid var(--signal);
+  border-radius: var(--r-1);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 10.5px;
+  text-align: right;
+  padding: 0 4px;
+  outline: none;
 }
 
 .studio-input,

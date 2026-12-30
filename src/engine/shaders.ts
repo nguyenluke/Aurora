@@ -749,18 +749,21 @@ void main() {
   float rnd = hash21(vec2(id, uSeed * 1.9));
   float rnd2 = hash21(vec2(id + 13.7, 4.1));
 
-  // Seamless log-radius travel outward
-  float radialCoord = log(dist + 0.06) * mix(1.8, 3.6, uScale * 0.5) - tNorm * 2.0 + rnd * 4.0;
+  // Seamless log-radius travel outward (safe for extended slider ranges)
+  float safeScale = max(uScale, 0.1);
+  float safeSoft = max(uSoftness, 0.0);
+  float radialCoord = log(dist + 0.06) * mix(1.8, 3.6, safeScale * 0.5) - tNorm * 2.0 + rnd * 4.0;
   float seg = fract(radialCoord);
-  float streak = smoothstep(0.0, 0.25, seg) * smoothstep(1.0, mix(0.45, 0.85, uSoftness), seg);
+  float falloffStart = clamp(mix(0.45, 0.85, safeSoft), 0.25, 0.96);
+  float streak = smoothstep(0.0, 0.25, seg) * smoothstep(1.0, falloffStart, seg);
 
-  float lineW = mix(0.14, 0.42, rnd2 * (0.4 + 0.6 * uSoftness));
+  float lineW = clamp(mix(0.14, 0.42, rnd2 * (0.4 + 0.6 * clamp(safeSoft, 0.0, 1.8))), 0.04, 0.65);
   float fiber = exp(-pow(abs(localA) / max(lineW, 0.02), 2.2)) * streak;
 
   // Secondary broader ray wash for volumetric depth
   float rayWash = pow(max(0.0, sin(ang * 14.0 + sin(phase) * 0.25 + uSeed) * 0.5 + 0.5), 2.5) * 0.38;
-  float centerFlare = exp(-dist * mix(5.5, 2.4, uSoftness));
-  float midFade = smoothstep(0.0, 0.1, dist) * exp(-dist * mix(1.35, 0.55, uSoftness));
+  float centerFlare = exp(-dist * max(0.6, mix(5.5, 2.4, clamp(safeSoft, 0.0, 1.3))));
+  float midFade = smoothstep(0.0, 0.1, dist) * exp(-dist * max(0.18, mix(1.35, 0.55, clamp(safeSoft, 0.0, 1.25))));
 
   float energy = (fiber * midFade * (0.55 + 0.85 * rnd2) + rayWash * exp(-dist * 1.8) + centerFlare * 0.9) * uIntensity;
   vec3 streakCol = mix(uColor1, uColor2, rnd2);
@@ -1386,6 +1389,135 @@ void main() {
 }
 `;
 
+export const GLITTER_WARP_SHADER = `${COMMON_GLSL}
+void main() {
+  float aspect = uResolution.x / max(uResolution.y, 1.0);
+  vec2 delta = vUv - uOrigin;
+  delta.x *= aspect;
+  vec2 p = rotate2D(delta, uAngle);
+
+  float dist = max(length(p), 0.008);
+  float ang = atan(p.y, p.x);
+  float tNorm = fract(uT * max(1.0, floor(uCycles + 0.5)));
+  float phase = TAU * tNorm;
+  float safeScale = max(uScale, 0.12);
+  float safeSoft = clamp(uSoftness, 0.0, 2.0);
+  float safeDens = clamp(uDensity, 0.05, 2.5);
+
+  vec3 col = uTransparent > 0.5 ? vec3(0.0) : mix(uColor0, uColor1 * 0.28, exp(-dist * 0.72));
+  float alphaAccum = 0.0;
+
+  // Natural cluster shafts across the sky fan (subtle valleys, never empty edges)
+  float fan = 0.72 + 0.28 * pow(max(0.0, sin(ang * 9.0 + uSeed * 0.4) * 0.5 + 0.5), 1.2);
+  fan *= 0.78 + 0.22 * sin(ang * 21.0 - uSeed * 0.7 + sin(phase) * 0.12);
+
+  // 3 dense ultra-fine radial needle-streak + sparkling starlight sheets (100% seamless log flow)
+  for (int layer = 0; layer < 3; layer++) {
+    float fl = float(layer);
+    float spokes = (layer == 0 ? 165.0 : (layer == 1 ? 260.0 : 380.0)) * mix(0.55, 1.45, min(safeDens, 2.0) * 0.65);
+    float sector = ang * spokes / TAU + uSeed * (0.43 + fl * 0.29) + fl * 11.7;
+    float id = floor(sector);
+    float localA = fract(sector) - 0.5;
+    float rnd = hash21(vec2(id + fl * 31.1, uSeed * 1.7 + fl * 5.3));
+    float rnd2 = hash21(vec2(id * 2.3 + fl * 7.9, uSeed + 9.4));
+
+    float keepMask = step(mix(0.45, 0.0, clamp(safeDens * 0.85, 0.0, 1.0)), rnd);
+    float speed = layer == 0 ? 1.0 : (layer == 1 ? 2.0 : 3.0);
+    float rFreq = mix(2.0, 4.4, clamp(safeScale * 0.42, 0.0, 1.0)) * (layer == 2 ? 1.35 : 1.0);
+    float radialCoord = log(dist + 0.08) * rFreq - tNorm * speed + rnd2 * 6.0;
+    float seg = fract(radialCoord);
+
+    float lineW = mix(0.068, 0.22, rnd2 * (0.35 + 0.65 * clamp(safeSoft, 0.0, 1.3)));
+    float needle = exp(-pow(abs(localA) / max(lineW, 0.015), 2.1));
+    float needleHalo = exp(-pow(abs(localA) / max(lineW * 2.4, 0.035), 2.0)) * 0.34;
+
+    float tail = smoothstep(0.0, 0.14, seg) * smoothstep(1.0, clamp(mix(0.32, 0.72, safeSoft * 0.55), 0.18, 0.94), seg);
+    float dTip = (seg - 0.14) / max(0.03, 0.062 * safeSoft);
+    float tipSpark = exp(-(dTip * dTip)) * (0.8 + 0.6 * sin(phase * speed + rnd * TAU));
+
+    // Pinpoint glitter star dots riding inside each streak
+    float starPos = fract(radialCoord * 3.0 + rnd * 3.7);
+    float dStar = (starPos - 0.5) / 0.09;
+    float starDot = exp(-(dStar * dStar)) * exp(-pow(abs(localA) / max(lineW * 1.25, 0.02), 2.0));
+    float twinkle = 0.6 + 0.4 * sin(phase * (1.0 + mod(floor(rnd * 3.0), 2.0)) + rnd2 * TAU);
+    float starMask = step(0.32, fract(rnd * 7.3));
+
+    float distFade = smoothstep(0.02, 0.15, dist) * exp(-dist * mix(0.24, 0.04, clamp(safeSoft * 0.65, 0.0, 1.0)));
+    float layerGain = layer == 0 ? 0.98 : (layer == 1 ? 0.78 : 0.58);
+    float e = (tail * 0.96 + tipSpark * 0.95 + starDot * starMask * twinkle * 1.45) * (needle + needleHalo) * keepMask * fan * distFade * layerGain * uIntensity;
+
+    vec3 rayCol = mix(uColor1, uColor2, 0.35 + 0.65 * rnd2);
+    rayCol = mix(rayCol, uColor3, clamp(tipSpark * 0.85 + starDot * starMask * 0.95 + tail * 0.28, 0.0, 1.0));
+    col += rayCol * e;
+    alphaAccum += e * 0.78;
+  }
+
+  // Soft wide luminous haze across the upward starlight canopy
+  float aura = exp(-dist * 0.95) * fan * 0.34 * uIntensity;
+  col += mix(uColor1, uColor2, 0.42) * aura;
+  alphaAccum += aura * 0.48;
+
+  fragColor = finishColor(col, clamp(alphaAccum, 0.0, 1.0));
+}
+`;
+
+const EMBER_RAIN_SHADER = `${COMMON_GLSL}
+void main() {
+  float aspect = uResolution.x / max(uResolution.y, 1.0);
+  float tNorm = fract(uT * max(1.0, floor(uCycles + 0.5)));
+  float safeScale = max(uScale, 0.12);
+  float safeSoft = clamp(uSoftness, 0.0, 2.0);
+  float safeDens = clamp(uDensity, 0.05, 2.5);
+
+  vec2 uvBase = vec2((vUv.x - uOrigin.x) * aspect, vUv.y - uOrigin.y);
+  uvBase = rotate2D(uvBase, uAngle);
+
+  vec3 col = uTransparent > 0.5 ? vec3(0.0) : mix(uColor0, uColor1 * 0.26, smoothstep(0.0, 0.8, 1.0 - abs(vUv.y - 0.5)));
+  float alphaAccum = 0.0;
+
+  // 3 parallax curtains of staggered vertical golden light-tubes (seamless integer speeds)
+  for (int layer = 0; layer < 3; layer++) {
+    float fl = float(layer);
+    float baseCols = layer == 0 ? 72.0 : (layer == 1 ? 46.0 : 28.0);
+    float cols = baseCols * mix(0.45, 1.35, min(safeDens, 2.0) * 0.65) / clamp(safeScale * 0.72, 0.25, 2.8);
+    float rows = layer == 0 ? 3.0 : (layer == 1 ? 2.0 : 1.0);
+
+    float xScaled = uvBase.x * cols + fl * 7.13;
+    float colId = floor(xScaled);
+    float colX = fract(xScaled) - 0.5;
+    float rnd = hash21(vec2(colId + fl * 23.7, uSeed * 1.9 + fl * 4.1));
+    float rnd2 = hash21(vec2(colId * 3.1 + fl * 11.3, uSeed + 6.7));
+
+    // Rhythmic chevron wave stagger creating cathedral curtain rows
+    float waveFreq = mix(2.2, 4.8, clamp(safeScale * 0.3, 0.0, 1.0));
+    float chevron = abs(fract((uvBase.x + fl * 0.09) * waveFreq + uSeed * 0.07) - 0.5) * 1.15;
+    float fallSpeed = (layer == 0 ? 1.0 : (layer == 1 ? 2.0 : 1.0)) + floor(rnd * 2.0);
+    float yTrack = fract(uvBase.y * rows + chevron + tNorm * fallSpeed + rnd2 * 0.55);
+
+    float tailLen = clamp(mix(0.32, 0.88, clamp(safeSoft * 0.6, 0.0, 1.0)) * (0.65 + 0.55 * rnd), 0.12, 0.96);
+    float tail = smoothstep(0.0, 0.03, yTrack) * smoothstep(tailLen, 0.025, yTrack);
+    float head = exp(-abs(yTrack - 0.04) * mix(44.0, 20.0, clamp(safeSoft * 0.5, 0.0, 1.0)));
+
+    float tubeW = mix(0.055, 0.155, clamp(safeSoft * 0.55, 0.0, 1.0)) * (layer == 0 ? 0.72 : (layer == 1 ? 1.0 : 1.32));
+    float streakX = exp(-pow(abs(colX) / max(tubeW, 0.015), 2.1));
+    float haloX = exp(-pow(abs(colX) / max(tubeW * 3.4, 0.04), 2.0)) * 0.48;
+
+    float keepMask = step(mix(0.55, 0.0, clamp(safeDens * 0.95, 0.0, 1.0)), rnd);
+    float gain = layer == 0 ? 0.58 : (layer == 1 ? 0.88 : 1.05);
+    float body = (tail * 0.82 + head * 1.45) * streakX;
+    float glow = (tail * 0.5 + head * 0.9) * haloX;
+    float e = (body + glow) * keepMask * gain * uIntensity;
+
+    vec3 tubeCol = mix(uColor1, uColor2, clamp(tail * 0.85 + rnd2 * 0.25, 0.0, 1.0));
+    tubeCol = mix(tubeCol, uColor3, clamp(head * 0.92 + body * 0.32, 0.0, 1.0));
+    col += tubeCol * e;
+    alphaAccum += e * 0.78;
+  }
+
+  fragColor = finishColor(col, clamp(alphaAccum, 0.0, 1.0));
+}
+`;
+
 export const SHADER_SOURCES: Record<ShaderKind, string> = {
   aurora: AURORA_SHADER,
   liquid: LIQUID_SHADER,
@@ -1420,6 +1552,8 @@ export const SHADER_SOURCES: Record<ShaderKind, string> = {
   'solar-orb': SOLAR_ORB_SHADER,
   'chrome-fold': CHROME_FOLD_SHADER,
   'sky-clouds': SKY_CLOUDS_SHADER,
+  'glitter-warp': GLITTER_WARP_SHADER,
+  'ember-rain': EMBER_RAIN_SHADER,
 };
 
 export const SHADER_META: Record<
@@ -1590,5 +1724,15 @@ export const SHADER_META: Record<
     label: 'Daylight Sky Clouds',
     description: 'Peaceful cumulus clouds on bright azure sky',
     defaultTransparent: false,
+  },
+  'glitter-warp': {
+    label: 'Starlight Burst',
+    description: 'Fine radial starlight needles & glitter streaks',
+    defaultTransparent: true,
+  },
+  'ember-rain': {
+    label: 'Golden Light Rain',
+    description: 'Dense staggered vertical glowing light curtains',
+    defaultTransparent: true,
   },
 };

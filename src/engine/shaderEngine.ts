@@ -190,9 +190,10 @@ export class ShaderEngine {
 
     // Ensure normalized loop clock wraps identically at 1.0 -> 0.0
     const wrappedT = ((t % 1) + 1) % 1;
+    const playT = layer.reverse ? (wrappedT === 0 ? 0 : 1 - wrappedT) : wrappedT;
 
     gl.uniform2f(uniforms.uResolution, targetW, targetH);
-    gl.uniform1f(uniforms.uT, wrappedT);
+    gl.uniform1f(uniforms.uT, playT);
     gl.uniform1f(uniforms.uCycles, Math.max(1, Math.round(layer.cycles)));
     gl.uniform1f(uniforms.uScale, layer.scale);
     gl.uniform1f(uniforms.uIntensity, layer.intensity);

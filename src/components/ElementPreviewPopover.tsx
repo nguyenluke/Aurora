@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import {
+  buildProjectFromPreset,
   createCountdownLayer,
   createKineticLayer,
   createLowerThirdLayer,
@@ -18,6 +19,7 @@ import type {
 } from '../types/project';
 
 export type PreviewTarget =
+  | { kind: 'preset'; id: string; title: string; subtitle: string; tag: string; top: number }
   | { kind: 'shader'; id: ShaderKind; title: string; subtitle: string; tag: string; top: number }
   | { kind: 'shape'; id: ShapeKind; title: string; subtitle: string; tag: string; top: number }
   | { kind: 'kinetic'; id: KineticKind; title: string; subtitle: string; tag: string; top: number }
@@ -96,8 +98,11 @@ export function ElementPreviewPopover({ target, background }: ElementPreviewPopo
       updatedAt: 0,
     };
 
+    const presetProject = target.kind === 'preset' ? buildProjectFromPreset(target.id) : null;
     const layer =
-      target.kind === 'shader'
+      target.kind === 'preset'
+        ? null
+        : target.kind === 'shader'
         ? createShaderLayer(target.id, { seed: 14, opacity: 1 })
         : target.kind === 'shape'
         ? createShapeLayer(target.id, {
@@ -121,18 +126,27 @@ export function ElementPreviewPopover({ target, background }: ElementPreviewPopo
       const compositor = compositorRef.current;
       if (canvas && compositor) {
         const elapsed = (now - startMs) / 1000;
-        const t = (elapsed / 6) % 1;
-        compositor.renderFrame(
-          canvas,
-          {
-            ...previewProjectBase,
-            background: bgRef.current,
-            backgroundColor: bgRef.current.solidColor,
-            layers: [layer],
-          },
-          t,
-          { includeLyricOverlay: false, shaderScale: 1 }
-        );
+        if (presetProject) {
+          const dur = Math.max(4, presetProject.duration);
+          const t = (elapsed / dur) % 1;
+          compositor.renderFrame(canvas, presetProject, t, {
+            includeLyricOverlay: false,
+            shaderScale: 1,
+          });
+        } else if (layer) {
+          const t = (elapsed / 6) % 1;
+          compositor.renderFrame(
+            canvas,
+            {
+              ...previewProjectBase,
+              background: bgRef.current,
+              backgroundColor: bgRef.current.solidColor,
+              layers: [layer],
+            },
+            t,
+            { includeLyricOverlay: false, shaderScale: 1 }
+          );
+        }
       }
       if (targetRef.current) {
         rafId = requestAnimationFrame(render);
