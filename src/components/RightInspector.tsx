@@ -730,8 +730,10 @@ function ShapeInspector({
           <option value="arch">Sanctuary Arch</option>
           <option value="double-arch">Twin Arches</option>
           <option value="cross">Cross Motif</option>
+          <option value="neon-cross">Neon Tube Cross</option>
           <option value="dove">Geometric Dove</option>
           <option value="crown">Crown Motif</option>
+          <option value="faceted-gem">Faceted Ornament</option>
           <option value="ring">Halo Ring</option>
           <option value="circle">Glow Orb</option>
           <option value="rounded-rect">Frame Box</option>
@@ -914,13 +916,16 @@ function KineticInspector({
         >
           <option value="marquee">Kinetic Marquee Wall</option>
           <option value="matrix-word">LED Matrix Word (Mask)</option>
+          <option value="arch-wall">Concentric Arch Wall</option>
+          <option value="ticker-frame">Stage Ticker Frame</option>
+          <option value="hymnal-sheet">Vintage Hymnal</option>
           <option value="editorial-stack">Editorial Serif Stack</option>
           <option value="radial-ring">Orbit Text Ring</option>
         </select>
 
         <div className="field-row">
           <span className="field-label-line">
-            {layer.style === 'editorial-stack' ? 'Line 1' : 'Your Word / Phrase'}
+            {layer.style === 'editorial-stack' || layer.style === 'ticker-frame' ? 'Line 1' : 'Your Word / Phrase'}
           </span>
           <input
             ref={textRef}
@@ -932,7 +937,7 @@ function KineticInspector({
           />
         </div>
 
-        {(layer.style === 'matrix-word' || layer.style === 'editorial-stack') && (
+        {(layer.style === 'matrix-word' || layer.style === 'editorial-stack' || layer.style === 'ticker-frame') && (
           <div className="field-row">
             <span className="field-label-line">
               {layer.style === 'matrix-word' ? 'Fill Phrase (blank = repeat word)' : 'Hero Line 2'}
@@ -1056,13 +1061,13 @@ function KineticInspector({
           </div>
         </div>
 
-        {(layer.style === 'marquee' || layer.style === 'radial-ring') && (
+        {(layer.style === 'marquee' || layer.style === 'radial-ring' || layer.style === 'arch-wall') && (
           <SliderField
-            label={layer.style === 'marquee' ? 'Rows' : 'Rings'}
+            label={layer.style === 'marquee' ? 'Rows' : layer.style === 'arch-wall' ? 'Arches' : 'Rings'}
             value={layer.rows}
-            defaultValue={layer.style === 'marquee' ? 7 : 2}
-            min={layer.style === 'marquee' ? 3 : 1}
-            max={layer.style === 'marquee' ? 12 : 3}
+            defaultValue={layer.style === 'marquee' ? 7 : layer.style === 'arch-wall' ? 6 : 2}
+            min={layer.style === 'marquee' || layer.style === 'arch-wall' ? 3 : 1}
+            max={layer.style === 'marquee' ? 12 : layer.style === 'arch-wall' ? 9 : 3}
             step={1}
             display={`${Math.round(layer.rows)}`}
             onChange={(v) => onChange({ rows: v })}

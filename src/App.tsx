@@ -36,7 +36,7 @@ import type {
   TextLayer,
 } from './types/project';
 import { clamp, createId } from './utils/id';
-import { isModKey } from './utils/platform';
+import { isAnyModKey, isModKey } from './utils/platform';
 import {
   downloadProjectJson,
   loadProjectFromStorage,
@@ -127,34 +127,42 @@ export default function App() {
   );
 
   const commitProject = useCallback((updater: (prev: Project) => Project) => {
-    setProject((prev) => {
-      const next = updater(prev);
-      historyRef.current.past.push(prev);
-      if (historyRef.current.past.length > MAX_HISTORY) {
-        historyRef.current.past.shift();
-      }
-      historyRef.current.future = [];
-      bumpHistory((n) => n + 1);
-      return { ...next, updatedAt: Date.now() };
-    });
+    const prev = projectRef.current;
+    const next = updater(prev);
+    if (next === prev) return;
+    const stamped: Project = { ...next, updatedAt: Date.now() };
+    historyRef.current.past.push(prev);
+    if (historyRef.current.past.length > MAX_HISTORY) {
+      historyRef.current.past.shift();
+    }
+    historyRef.current.future = [];
+    projectRef.current = stamped;
+    setProject(stamped);
+    bumpHistory((n) => n + 1);
   }, []);
 
   const undo = useCallback(() => {
+    dragSnapshotRef.current = null;
     const past = historyRef.current.past;
     if (past.length === 0) return;
     const prev = past.pop()!;
     historyRef.current.future.push(projectRef.current);
-    bumpHistory((n) => n + 1);
+    projectRef.current = prev;
     setProject(prev);
+    setSelectedLayerId((cur) => (cur && prev.layers.some((l) => l.id === cur) ? cur : null));
+    bumpHistory((n) => n + 1);
   }, []);
 
   const redo = useCallback(() => {
+    dragSnapshotRef.current = null;
     const future = historyRef.current.future;
     if (future.length === 0) return;
     const next = future.pop()!;
     historyRef.current.past.push(projectRef.current);
-    bumpHistory((n) => n + 1);
+    projectRef.current = next;
     setProject(next);
+    setSelectedLayerId((cur) => (cur && next.layers.some((l) => l.id === cur) ? cur : null));
+    bumpHistory((n) => n + 1);
   }, []);
 
   // Auto-save debounced to localStorage
@@ -431,8 +439,9 @@ export default function App() {
     (presetId: string) => {
       const built = buildProjectFromPreset(presetId, projectRef.current);
       commitProject(() => built);
-      // Auto-select & focus the editable text input for Text-Only looks
+      // Auto-select & focus the editable text input only for blank Text-Only looks
       if (
+        (presetId === 'clean-text-only' || presetId.startsWith('text-only-')) &&
         built.layers.length === 1 &&
         (built.layers[0].type === 'text' || built.layers[0].type === 'kinetic')
       ) {
@@ -512,11 +521,21 @@ export default function App() {
     return () => document.removeEventListener('fullscreenchange', onFsChange);
   }, [showLive]);
 
-  // Cross-platform Cmd (Mac) / Ctrl (Windows) keyboard shortcuts
+  // Cross-platform Cmd (Mac) / Ctrl (Windows & Mac) keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      const isEditingText = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      const inputType = tag === 'INPUT' ? (target as HTMLInputElement).type.toLowerCase() : '';
+      const isFreeTextInput =
+        tag === 'TEXTAREA' ||
+        target?.isContentEditable ||
+        (tag === 'INPUT' &&
+          !['range', 'checkbox', 'radio', 'button', 'submit', 'reset', 'color', 'file'].includes(
+            inputType
+          ));
+      const isEditingText = isFreeTextInput || tag === 'SELECT';
+      const lower = e.key.toLowerCase();
 
       if (e.key === 'Escape') {
         if (showLive) closeLive();
@@ -526,7 +545,7 @@ export default function App() {
         return;
       }
 
-      if (isModKey(e) && e.key.toLowerCase() === 's') {
+      if (isAnyModKey(e) && lower === 's') {
         e.preventDefault();
         handleSaveJson();
         return;
@@ -538,26 +557,27 @@ export default function App() {
         return;
       }
 
-      if (isEditingText) return;
+      // Allow Ctrl+Z / Cmd+Z undo & redo even after focusing sliders, dropdowns, checkboxes, or color pickers
+      if (!e.isComposing && !isFreeTextInput && !showLive && !showExport && !showShortcuts) {
+        if (isAnyModKey(e) && lower === 'z') {
+          e.preventDefault();
+          if (e.shiftKey) redo();
+          else undo();
+          return;
+        }
 
-      const lower = e.key.toLowerCase();
+        if (isAnyModKey(e) && lower === 'y') {
+          e.preventDefault();
+          redo();
+          return;
+        }
+      }
+
+      if (isEditingText) return;
 
       if (e.key === '?' || (e.shiftKey && e.key === '/')) {
         e.preventDefault();
         setShowShortcuts((s) => !s);
-        return;
-      }
-
-      if (isModKey(e) && lower === 'z') {
-        e.preventDefault();
-        if (e.shiftKey) redo();
-        else undo();
-        return;
-      }
-
-      if (isModKey(e) && lower === 'y') {
-        e.preventDefault();
-        redo();
         return;
       }
 

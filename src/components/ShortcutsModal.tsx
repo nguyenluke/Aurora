@@ -1,5 +1,5 @@
 import { X } from 'lucide-react';
-import { modLabel } from '../utils/platform';
+import { isMacPlatform, modLabel } from '../utils/platform';
 
 interface ShortcutsModalProps {
   onClose: () => void;
@@ -7,6 +7,7 @@ interface ShortcutsModalProps {
 
 export function ShortcutsModal({ onClose }: ShortcutsModalProps) {
   const mod = modLabel();
+  const undoMod = isMacPlatform() ? '⌘ / Ctrl' : 'Ctrl';
 
   const sections: { title: string; index: string; items: { keys: string[]; label: string }[] }[] = [
     {
@@ -56,8 +57,8 @@ export function ShortcutsModal({ onClose }: ShortcutsModalProps) {
         { keys: ['C'], label: 'Center layer (50% / 50%)' },
         { keys: ['R'], label: 'Reset angle / rotation (0°)' },
         { keys: ['Double-Click'], label: 'Reset any slider to default' },
-        { keys: [mod, 'Z'], label: 'Undo' },
-        { keys: [mod, 'Shift', 'Z'], label: 'Redo' },
+        { keys: [undoMod, 'Z'], label: 'Undo' },
+        { keys: [undoMod, 'Shift', 'Z'], label: 'Redo' },
         { keys: [mod, 'S'], label: 'Save .aurora.json' },
         { keys: ['Esc'], label: 'Close dialog / Deselect' },
       ],

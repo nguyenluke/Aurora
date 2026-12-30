@@ -492,6 +492,39 @@ export class AuroraCompositor {
           ctx.closePath();
           break;
         }
+        case 'neon-cross': {
+          // Hollow glowing double-wall neon tube cross
+          const barW = Math.max(6, w * 0.2);
+          const barH = Math.max(6, h * 0.12);
+          const armY = -hh + h * 0.28;
+          ctx.moveTo(-barW / 2, -hh);
+          ctx.lineTo(barW / 2, -hh);
+          ctx.lineTo(barW / 2, armY - barH / 2);
+          ctx.lineTo(hw, armY - barH / 2);
+          ctx.lineTo(hw, armY + barH / 2);
+          ctx.lineTo(barW / 2, armY + barH / 2);
+          ctx.lineTo(barW / 2, hh);
+          ctx.lineTo(-barW / 2, hh);
+          ctx.lineTo(-barW / 2, armY + barH / 2);
+          ctx.lineTo(-hw, armY + barH / 2);
+          ctx.lineTo(-hw, armY - barH / 2);
+          ctx.lineTo(-barW / 2, armY - barH / 2);
+          ctx.closePath();
+          break;
+        }
+        case 'faceted-gem': {
+          // Low-poly geometric ornament / faceted icosahedron silhouette
+          const r = Math.min(hw, hh);
+          for (let i = 0; i < 6; i++) {
+            const ang = (i / 6) * TAU - Math.PI / 2;
+            const px = Math.cos(ang) * r;
+            const py = Math.sin(ang) * r;
+            if (i === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.closePath();
+          break;
+        }
         case 'rounded-rect': {
           const rad = clamp((layer.cornerRadius / 100) * Math.min(hw, hh), 0, Math.min(hw, hh));
           ctx.roundRect(-hw, -hh, w, h, rad);
@@ -551,6 +584,69 @@ export class AuroraCompositor {
       ctx.strokeStyle = layer.strokeWidth > 0 ? layer.strokeColor : layer.fillColor;
       ctx.lineWidth = Math.max(1.5, layer.strokeWidth > 0 ? layer.strokeWidth : 2.5) * unit;
       ctx.lineCap = 'square';
+      ctx.stroke();
+      return;
+    }
+
+    if (layer.shape === 'neon-cross') {
+      const tubeColor = layer.strokeColor || '#f8fafc';
+      const glowCol = layer.glowColor || '#cbd5e1';
+      ctx.lineJoin = 'round';
+      // Wide outer bloom halo
+      ctx.strokeStyle = glowCol;
+      ctx.lineWidth = Math.max(8, layer.strokeWidth * 3.8) * unit;
+      ctx.shadowBlur = Math.max(24, layer.glowBlur * 1.4) * unit;
+      ctx.shadowColor = glowCol;
+      ctx.globalAlpha = clamp(layer.opacity * m.opacityMul * 0.42, 0, 1);
+      ctx.stroke();
+      // Mid luminous tube body
+      ctx.strokeStyle = tubeColor;
+      ctx.lineWidth = Math.max(4, layer.strokeWidth * 1.8) * unit;
+      ctx.shadowBlur = Math.max(12, layer.glowBlur * 0.7) * unit;
+      ctx.globalAlpha = clamp(layer.opacity * m.opacityMul * 0.85, 0, 1);
+      ctx.stroke();
+      // Hot crisp inner filament core
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = Math.max(1.5, layer.strokeWidth * 0.65) * unit;
+      ctx.shadowBlur = 0;
+      ctx.globalAlpha = clamp(layer.opacity * m.opacityMul, 0, 1);
+      ctx.stroke();
+      return;
+    }
+
+    if (layer.shape === 'faceted-gem') {
+      // Draw shaded hexagonal ornament facets
+      const r = Math.min(hw, hh);
+      const pts: [number, number][] = [];
+      for (let i = 0; i < 6; i++) {
+        const ang = (i / 6) * TAU - Math.PI / 2;
+        pts.push([Math.cos(ang) * r, Math.sin(ang) * r]);
+      }
+      const base = layer.fillColor || '#c27a6e';
+      const shade = layer.fillColor2 || '#4a2622';
+      const facetAlphas = [0.95, 0.72, 0.48, 0.36, 0.62, 0.84];
+      for (let i = 0; i < 6; i++) {
+        const a = pts[i];
+        const b = pts[(i + 1) % 6];
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(a[0], a[1]);
+        ctx.lineTo(b[0], b[1]);
+        ctx.closePath();
+        ctx.fillStyle = i % 2 === 0 ? base : shade;
+        ctx.globalAlpha = clamp(layer.opacity * m.opacityMul * facetAlphas[i], 0, 1);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+        ctx.lineWidth = Math.max(0.8, unit * 1.2);
+        ctx.stroke();
+      }
+      // Subtle top ribbon loop
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.14, -r * 1.02);
+      ctx.lineTo(0, -r * 1.26);
+      ctx.lineTo(r * 0.14, -r * 1.02);
+      ctx.strokeStyle = layer.strokeColor || '#e2c290';
+      ctx.lineWidth = Math.max(1.5, 2.2 * unit);
       ctx.stroke();
       return;
     }
@@ -864,6 +960,219 @@ export class AuroraCompositor {
         ctx.font = `${layer.italic ? 'italic ' : ''}${layer.fontWeight} ${f2}px ${layer.fontFamily}`;
         ctx.fillStyle = layer.color;
         ctx.fillText(line1, 0, 0);
+      }
+      ctx.restore();
+      return;
+    }
+
+    if (layer.style === 'arch-wall') {
+      // Concentric sanctuary arches traced by seamlessly scrolling worship text ("ALPHA AND OMEGA")
+      ctx.save();
+      ctx.translate(layer.x * width, layer.y * height);
+      ctx.rotate((layer.angle * Math.PI) / 180);
+
+      const archCount = Math.max(3, Math.min(9, Math.round(layer.rows)));
+      const baseHalfW = Math.min(width, height) * 0.16 * layer.scale;
+      const stepW = (Math.max(width, height) * 0.055) * (0.72 + layer.spacing * 0.45) * Math.min(1.3, layer.scale);
+      const phrase = `${displayText}  ·  `;
+
+      if (layer.glowBlur > 0.2) {
+        ctx.shadowBlur = layer.glowBlur * unit;
+        ctx.shadowColor = layer.accentColor || layer.color;
+      }
+
+      // Helper sampling position + tangent angle along an inverted U sanctuary arch
+      const sampleArchPoint = (sDist: number, hw: number, bottomY: number, straightH: number) => {
+        const arcLen = Math.PI * hw;
+        if (sDist < straightH) {
+          // Left pillar moving upward
+          return { px: -hw, py: bottomY - sDist, ang: -Math.PI / 2 };
+        }
+        const rem = sDist - straightH;
+        if (rem < arcLen) {
+          // Semicircle top clockwise from PI to 0
+          const theta = Math.PI - (rem / arcLen) * Math.PI;
+          return {
+            px: Math.cos(theta) * hw,
+            py: bottomY - straightH - Math.sin(theta) * hw,
+            ang: Math.PI / 2 - theta,
+          };
+        }
+        // Right pillar moving downward
+        const down = rem - arcLen;
+        return { px: hw, py: bottomY - straightH + down, ang: Math.PI / 2 };
+      };
+
+      for (let a = 0; a < archCount; a++) {
+        const hw = baseHalfW + a * stepW;
+        const straightH = height * 0.62 + a * stepW * 0.18;
+        const bottomY = height * 0.56;
+        const perimeter = straightH * 2 + Math.PI * hw;
+        const fSize = Math.max(10, (22 + a * 2.5) * unit * Math.min(1.4, layer.scale));
+
+        ctx.font = `${layer.italic ? 'italic ' : ''}${layer.fontWeight} ${fSize}px ${layer.fontFamily}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+
+        const charStep = fSize * (0.64 + layer.spacing * 0.12);
+        const rawCount = Math.max(phrase.length, Math.floor(perimeter / charStep));
+        // Round to whole phrase repeats so arches never collide mid-word at the seam
+        const repeats = Math.max(1, Math.round(rawCount / phrase.length));
+        const charCount = repeats * phrase.length;
+        const exactStep = perimeter / charCount;
+        const archDir = (a % 2 === 0 ? 1 : -1) * dirSign;
+        const scrollPx = ((archDir * wrappedT * cycles) % 1 + 1) % 1 * (exactStep * phrase.length);
+
+        const lum = a === 0 ? 1 : Math.max(0.28, 0.92 - a * 0.1);
+        ctx.fillStyle = a % 2 === 0 ? layer.color : layer.accentColor || layer.color;
+        ctx.globalAlpha = clamp(layer.opacity * lum, 0.12, 1);
+
+        for (let i = 0; i < charCount; i++) {
+          const ch = phrase[i % phrase.length];
+          if (ch === ' ') continue;
+          const s = ((i * exactStep + scrollPx) % perimeter + perimeter) % perimeter;
+          const pt = sampleArchPoint(s, hw, bottomY, straightH);
+          ctx.save();
+          ctx.translate(pt.px, pt.py);
+          ctx.rotate(pt.ang);
+          ctx.fillText(ch, 0, 0);
+          ctx.restore();
+        }
+      }
+      ctx.restore();
+      return;
+    }
+
+    if (layer.style === 'ticker-frame') {
+      // Rounded stage frame with scrolling perimeter marquee ticker + bold center headline
+      ctx.save();
+      ctx.translate(layer.x * width, layer.y * height);
+      ctx.rotate((layer.angle * Math.PI) / 180);
+
+      const fw = width * 0.72 * clamp(layer.scale, 0.4, 1.35);
+      const fh = height * 0.62 * clamp(layer.scale, 0.4, 1.45);
+      const rad = Math.min(fw, fh) * 0.16;
+
+      // Subtle rounded frame outline
+      ctx.beginPath();
+      ctx.roundRect(-fw / 2, -fh / 2, fw, fh, rad);
+      ctx.fillStyle = 'rgba(20, 20, 18, 0.35)';
+      ctx.fill();
+      ctx.strokeStyle = layer.accentColor || '#a8a29e';
+      ctx.lineWidth = Math.max(1.5, 2.4 * unit);
+      ctx.stroke();
+
+      // Top & bottom clipped scrolling marquee ticker strips
+      const tickerMsg = `${displayText}   ·   `;
+      const tickerSize = Math.max(10, 22 * unit * layer.scale);
+      ctx.font = `600 ${tickerSize}px 'IBM Plex Mono', monospace`;
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'left';
+      const tickerW = Math.max(80 * unit, ctx.measureText(tickerMsg).width);
+      const count = Math.ceil(fw / tickerW) + 3;
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(-fw / 2 + rad * 0.45, -fh / 2, fw - rad * 0.9, fh, 0);
+      ctx.clip();
+      const shiftTop = (((dirSign * wrappedT * cycles) % 1) + 1) % 1;
+      const shiftBot = (((-dirSign * wrappedT * cycles) % 1) + 1) % 1;
+      ctx.fillStyle = layer.accentColor || layer.color;
+      ctx.globalAlpha = clamp(layer.opacity * 0.72, 0.1, 1);
+      for (let i = 0; i < count; i++) {
+        ctx.fillText(tickerMsg, -fw / 2 - shiftTop * tickerW + i * tickerW, -fh / 2 + 22 * unit);
+        ctx.fillText(tickerMsg, -fw / 2 - shiftBot * tickerW + i * tickerW, fh / 2 - 22 * unit);
+      }
+      ctx.restore();
+
+      // Hero center stacked title
+      const lines = (layer.secondaryText ? `${displayText}\n${layer.uppercase ? layer.secondaryText.toUpperCase() : layer.secondaryText}` : displayText).split('\n');
+      const heroSize = Math.max(24, (lines.length > 1 ? 106 : 130) * unit * layer.scale);
+      ctx.font = `${layer.italic ? 'italic ' : ''}${layer.fontWeight} ${heroSize}px ${layer.fontFamily}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = layer.color;
+      ctx.globalAlpha = clamp(layer.opacity, 0, 1);
+      if (layer.glowBlur > 0.2) {
+        ctx.shadowBlur = layer.glowBlur * unit;
+        ctx.shadowColor = layer.accentColor || layer.color;
+      }
+      const step = heroSize * 1.04;
+      const sy = -((lines.length - 1) * step) / 2;
+      lines.forEach((ln, idx) => ctx.fillText(ln, 0, sy + idx * step));
+      ctx.restore();
+      return;
+    }
+
+    if (layer.style === 'hymnal-sheet') {
+      // Vintage scrolling golden sheet-music staves & notes (100% seamless loop)
+      ctx.save();
+      const staffCount = 6;
+      const staffH = height / 4.2;
+      const totalH = staffCount * staffH;
+      const scrollY = wrappedT * cycles * totalH * dirSign;
+      const lineGap = 11 * unit * Math.max(0.7, layer.scale);
+      const gold = layer.color || '#d4a359';
+      const bright = layer.accentColor || '#f5deb3';
+      const lyricWords = displayText.split(/\s+/).filter(Boolean);
+      const lyricFontSize = Math.max(6, 18 * unit);
+
+      if (layer.glowBlur > 0.2) {
+        ctx.shadowBlur = layer.glowBlur * unit;
+        ctx.shadowColor = gold;
+      }
+
+      for (let s = 0; s < staffCount; s++) {
+        const baseY = (((s * staffH + scrollY) % totalH) + totalH) % totalH - staffH;
+        const fade = Math.sin(clamp((baseY + lineGap * 2) / Math.max(1, height), 0, 1) * Math.PI);
+        if (fade <= 0.04) continue;
+
+        ctx.globalAlpha = clamp(layer.opacity * (0.28 + 0.65 * fade), 0.05, 1);
+        ctx.strokeStyle = gold;
+        ctx.lineWidth = Math.max(1, 1.5 * unit);
+
+        // 5 horizontal staff lines
+        for (let l = 0; l < 5; l++) {
+          const ly = baseY + l * lineGap;
+          ctx.beginPath();
+          ctx.moveTo(width * 0.06, ly);
+          ctx.lineTo(width * 0.94, ly);
+          ctx.stroke();
+        }
+
+        // Measure barlines
+        const bars = 4;
+        for (let b = 0; b <= bars; b++) {
+          const bx = width * (0.08 + (b / bars) * 0.84);
+          ctx.beginPath();
+          ctx.moveTo(bx, baseY);
+          ctx.lineTo(bx, baseY + lineGap * 4);
+          ctx.stroke();
+        }
+
+        // Seeded noteheads + stems + sequential lyric words
+        const notes = 18;
+        ctx.fillStyle = bright;
+        for (let n = 0; n < notes; n++) {
+          const seed = Math.sin((s + 12) * 19.3 + n * 7.7) * 43758.5453;
+          const rnd = seed - Math.floor(seed);
+          const nx = width * (0.11 + (n / notes) * 0.8);
+          const slot = Math.floor(rnd * 7) - 1;
+          const ny = baseY + slot * (lineGap * 0.5);
+          ctx.beginPath();
+          ctx.ellipse(nx, ny, lineGap * 0.56, lineGap * 0.42, -0.35, 0, TAU);
+          ctx.fill();
+          ctx.beginPath();
+          ctx.moveTo(nx + lineGap * 0.48, ny);
+          ctx.lineTo(nx + lineGap * 0.48, ny - lineGap * 2.5);
+          ctx.stroke();
+          if (n % 3 === 1 && lyricWords.length > 0 && unit >= 0.25) {
+            const wordIdx = Math.floor(n / 3);
+            ctx.font = `italic 500 ${lyricFontSize}px 'Cormorant Garamond', serif`;
+            ctx.textAlign = 'center';
+            ctx.fillText(lyricWords[wordIdx % lyricWords.length], nx, baseY + lineGap * 5.8);
+          }
+        }
       }
       ctx.restore();
       return;

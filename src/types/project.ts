@@ -23,13 +23,35 @@ export type ShaderKind =
   | 'horizon'
   | 'spotlights'
   | 'led-grid'
-  | 'strobe-bars';
+  | 'strobe-bars'
+  | 'warp-tunnel'
+  | 'horizon-grad'
+  | 'dot-tunnel'
+  | 'op-wave'
+  | 'gold-parchment'
+  | 'molten-silk'
+  | 'starfall'
+  | 'velvet-curtains'
+  | 'candle-bokeh'
+  | 'rect-tunnel'
+  | 'paint-canvas'
+  | 'fluted-glass'
+  | 'chromatic-bloom'
+  | 'storm-ocean'
+  | 'king-star'
+  | 'light-streaks'
+  | 'solar-orb'
+  | 'chrome-fold'
+  | 'sky-clouds';
 
 export type KineticKind =
   | 'marquee'
   | 'matrix-word'
   | 'editorial-stack'
-  | 'radial-ring';
+  | 'radial-ring'
+  | 'arch-wall'
+  | 'ticker-frame'
+  | 'hymnal-sheet';
 
 export type MatrixFillStyle = 'micro-text' | 'dots' | 'bars';
 
@@ -39,10 +61,12 @@ export type ShapeKind =
   | 'arch'
   | 'double-arch'
   | 'cross'
+  | 'neon-cross'
   | 'rounded-rect'
   | 'diamond'
   | 'triangle'
   | 'hexagon'
+  | 'faceted-gem'
   | 'sunburst'
   | 'corner-brackets'
   | 'wave-divider'

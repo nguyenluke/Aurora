@@ -2,7 +2,7 @@ import { FolderOpen, Keyboard, Maximize2, Redo2, Save, Undo2 } from 'lucide-reac
 import { useRef } from 'react';
 import { RESOLUTION_PRESETS } from '../data/presets';
 import type { Project } from '../types/project';
-import { modLabel } from '../utils/platform';
+import { isMacPlatform, modLabel } from '../utils/platform';
 
 interface HeaderProps {
   project: Project;
@@ -37,6 +37,7 @@ export function Header({
 }: HeaderProps) {
   const fileRef = useRef<HTMLInputElement>(null);
   const mod = modLabel();
+  const isMac = isMacPlatform();
 
   const currentPresetId =
     RESOLUTION_PRESETS.find((r) => r.width === project.width && r.height === project.height)?.id ??
@@ -63,7 +64,7 @@ export function Header({
           className="header-cell-btn left-divider-none"
           onClick={onUndo}
           disabled={!canUndo}
-          title={`Undo (${mod}+Z)`}
+          title={isMac ? 'Undo (⌘+Z / Ctrl+Z)' : 'Undo (Ctrl+Z)'}
           aria-label="Undo"
         >
           <Undo2 size={14} />
@@ -72,7 +73,7 @@ export function Header({
           className="header-cell-btn left-divider-none"
           onClick={onRedo}
           disabled={!canRedo}
-          title={`Redo (${mod}+Shift+Z)`}
+          title={isMac ? 'Redo (⌘+Shift+Z / Ctrl+Y)' : 'Redo (Ctrl+Shift+Z / Ctrl+Y)'}
           aria-label="Redo"
         >
           <Redo2 size={14} />

@@ -729,6 +729,663 @@ void main() {
 }
 `;
 
+const WARP_TUNNEL_SHADER = `${COMMON_GLSL}
+void main() {
+  float aspect = uResolution.x / max(uResolution.y, 1.0);
+  vec2 delta = vUv - uOrigin;
+  delta.x *= aspect;
+  vec2 p = rotate2D(delta, uAngle);
+
+  float dist = max(length(p), 0.004);
+  float ang = atan(p.y, p.x);
+  float tNorm = fract(uT * max(1.0, floor(uCycles + 0.5)));
+  float phase = TAU * tNorm;
+
+  // Radial fiber streaks streaming outward seamlessly (Sunday Screens burst)
+  float spokes = mix(42.0, 128.0, uDensity);
+  float sector = ang * spokes / TAU + uSeed * 0.37;
+  float id = floor(sector);
+  float localA = fract(sector) - 0.5;
+  float rnd = hash21(vec2(id, uSeed * 1.9));
+  float rnd2 = hash21(vec2(id + 13.7, 4.1));
+
+  // Seamless log-radius travel outward
+  float radialCoord = log(dist + 0.06) * mix(1.8, 3.6, uScale * 0.5) - tNorm * 2.0 + rnd * 4.0;
+  float seg = fract(radialCoord);
+  float streak = smoothstep(0.0, 0.25, seg) * smoothstep(1.0, mix(0.45, 0.85, uSoftness), seg);
+
+  float lineW = mix(0.14, 0.42, rnd2 * (0.4 + 0.6 * uSoftness));
+  float fiber = exp(-pow(abs(localA) / max(lineW, 0.02), 2.2)) * streak;
+
+  // Secondary broader ray wash for volumetric depth
+  float rayWash = pow(max(0.0, sin(ang * 14.0 + sin(phase) * 0.25 + uSeed) * 0.5 + 0.5), 2.5) * 0.38;
+  float centerFlare = exp(-dist * mix(5.5, 2.4, uSoftness));
+  float midFade = smoothstep(0.0, 0.1, dist) * exp(-dist * mix(1.35, 0.55, uSoftness));
+
+  float energy = (fiber * midFade * (0.55 + 0.85 * rnd2) + rayWash * exp(-dist * 1.8) + centerFlare * 0.9) * uIntensity;
+  vec3 streakCol = mix(uColor1, uColor2, rnd2);
+  streakCol = mix(streakCol, uColor3, clamp(centerFlare + fiber * 0.55, 0.0, 1.0));
+  vec3 col = uTransparent > 0.5 ? streakCol * energy : (mix(uColor0, uColor1 * 0.25, exp(-dist * 2.2)) + streakCol * energy);
+
+  fragColor = finishColor(col, clamp(energy * 0.85, 0.0, 1.0));
+}
+`;
+
+const HORIZON_GRAD_SHADER = `${COMMON_GLSL}
+void main() {
+  float phase = TAU * uT * max(1.0, floor(uCycles + 0.5));
+  float y = vUv.y;
+
+  // Ultra-smooth breathing 4-stop vertical atmospheric horizon gradient
+  float breathe = sin(phase + uSeed * 0.1) * 0.045 * max(0.25, uIntensity * 0.6);
+  float tilt = (vUv.x - 0.5) * sin(uAngle) * 0.35;
+  float h = clamp(y + tilt + breathe - (uOrigin.y - 0.5) * 0.45, 0.0, 1.0);
+
+  // Bottom warm horizon glow -> mid sky -> cobalt -> deep midnight top
+  float s1 = smoothstep(0.0, mix(0.26, 0.38, uSoftness), h);
+  float s2 = smoothstep(mix(0.14, 0.22, uSoftness), mix(0.55, 0.72, uSoftness), h);
+  float s3 = smoothstep(mix(0.45, 0.58, uSoftness), 1.0, h);
+
+  vec3 col = mix(uColor3, uColor2, s1);
+  col = mix(col, uColor1, s2);
+  col = mix(col, uColor0, s3);
+
+  // Subtle silk luminescence along the warm-to-cool transition band
+  float bandCenter = 0.22 + breathe * 1.4;
+  float shimmer = fbm3(vec3(vUv.x * 2.2 * max(uScale, 0.3) + cos(phase) * 0.35, h * 3.0, sin(phase) * 0.35 + uSeed * 0.2));
+  float band = exp(-pow((h - bandCenter) / mix(0.12, 0.28, uSoftness), 2.0));
+  col += mix(uColor2, uColor3, 0.4) * band * (shimmer - 0.35) * 0.22 * uIntensity;
+  col *= mix(0.85, 1.15, clamp(uIntensity * 0.6, 0.0, 1.3));
+
+  fragColor = finishColor(col, 1.0);
+}
+`;
+
+const DOT_TUNNEL_SHADER = `${COMMON_GLSL}
+void main() {
+  float aspect = uResolution.x / max(uResolution.y, 1.0);
+  vec2 p = vUv - vec2(uOrigin.x, uOrigin.y * 0.65);
+  p.x *= aspect;
+  p = rotate2D(p, uAngle);
+
+  // Arch-shaped distance metric (taller vertical arch at top, flat ground feel)
+  vec2 archP = p;
+  if (archP.y < 0.0) archP.y *= 1.35;
+  float r = max(length(archP), 0.015);
+  float ang = atan(archP.y, archP.x);
+
+  float tNorm = fract(uT * max(1.0, floor(uCycles + 0.5)));
+  // Seamless infinite receding perspective depth
+  float depth = (0.36 / r) * max(uScale, 0.35) + tNorm * 2.0;
+  float ringFreq = mix(4.0, 11.0, uDensity);
+  float colFreq = mix(18.0, 48.0, uDensity);
+
+  float dRow = depth * ringFreq;
+  float dCol = (ang / TAU + 0.5) * colFreq;
+  vec2 gv = fract(vec2(dCol, dRow)) - 0.5;
+  float d = length(gv);
+
+  // Dots shrink smoothly into vanishing darkness
+  float dotSize = mix(0.18, 0.38, uSoftness) * clamp(r * 1.45, 0.35, 1.15);
+  float dotMask = smoothstep(dotSize, max(0.02, dotSize - 0.11), d);
+
+  // Fade nicely into horizon abyss and screen edges
+  float depthFade = smoothstep(0.04, 0.32, r) * exp(-r * 0.45);
+  float energy = dotMask * depthFade * uIntensity;
+
+  // Alternating brightness wave travelling down the tunnel
+  float wave = 0.55 + 0.45 * sin((depth - tNorm * 2.0) * TAU * 0.5 + uSeed);
+  vec3 dotCol = mix(uColor1, uColor2, wave);
+  dotCol = mix(dotCol, uColor3, smoothstep(0.75, 1.0, wave) * 0.65);
+
+  vec3 col = uTransparent > 0.5 ? dotCol * energy : (uColor0 + dotCol * energy * wave);
+  fragColor = finishColor(col, clamp(energy * wave, 0.0, 1.0));
+}
+`;
+
+const OP_WAVE_SHADER = `${COMMON_GLSL}
+void main() {
+  float aspect = uResolution.x / max(uResolution.y, 1.0);
+  vec2 p = vUv - uOrigin;
+  p.x *= aspect;
+  p = rotate2D(p, uAngle) / max(uScale, 0.25);
+
+  float phase = TAU * uT * max(1.0, floor(uCycles + 0.5));
+  float s = uSeed * 0.15;
+
+  // Editorial 2026 undulating optical checkerboard wave ribbon
+  vec2 q = p;
+  q.y += sin(p.x * 3.2 + phase + s) * 0.16 * mix(0.4, 1.25, uSoftness);
+  q.x += cos(p.y * 2.8 - phase + s * 1.3) * 0.12 * mix(0.4, 1.25, uSoftness);
+  float bend = 1.0 + 0.45 * sin(length(p) * 3.0 - phase);
+  vec2 grid = q * mix(8.0, 24.0, uDensity) * bend;
+
+  // Anti-aliased checkerboard using smooth sin product
+  float cx = sin(grid.x * PI);
+  float cy = sin(grid.y * PI);
+  float aa = mix(0.06, 0.35, uSoftness * 0.45);
+  float checker = smoothstep(-aa, aa, cx * cy);
+
+  // Subtle curved vignette lighting so it looks dimensional, not flat MS Paint
+  float light = 0.55 + 0.45 * sin(p.x * 2.0 - p.y * 1.5 + phase);
+  vec3 col = mix(uColor0, mix(uColor2, uColor3, light), checker) * mix(0.7, 1.25, light * 0.7);
+  col = mix(col, uColor1, (1.0 - checker) * 0.32 * light);
+  col *= mix(0.7, 1.25, clamp(uIntensity * 0.65, 0.0, 1.3));
+
+  fragColor = finishColor(col, clamp(checker * uIntensity * 0.85, 0.0, 1.0));
+}
+`;
+
+const GOLD_PARCHMENT_SHADER = `${COMMON_GLSL}
+void main() {
+  float aspect = uResolution.x / max(uResolution.y, 1.0);
+  vec2 delta = vUv - uOrigin;
+  delta.x *= aspect;
+  vec2 p = rotate2D(delta, uAngle);
+  float dist = length(p);
+  float ang = atan(p.y, p.x);
+
+  float phase = TAU * uT * max(1.0, floor(uCycles + 0.5));
+
+  // Brushed weathered parchment / antique gold grain texture
+  float t1 = fbm3(vec3(vUv * vec2(aspect * 5.0, 5.0) / max(uScale, 0.35) + uSeed * 0.21, sin(phase) * 0.12));
+  float t2 = fbm3(vec3(vUv * vec2(aspect * 16.0, 16.0) + vec2(t1 * 0.9, -t1 * 0.6), cos(phase) * 0.12));
+  float fine = hash21(floor(vUv * uResolution * 0.45) + uSeed * 3.1);
+  float patina = mix(t1, t2, 0.55) * 0.85 + fine * 0.15;
+
+  // Classic hymnal radiant starburst beams from center
+  float rayCount = mix(10.0, 26.0, uDensity);
+  float rays = 0.0;
+  for (int i = 0; i < 3; i++) {
+    float fi = float(i);
+    float freq = floor(rayCount * (0.65 + fi * 0.48) + 0.5);
+    float wave = sin(ang * freq + sin(phase + fi * 2.1) * 0.18 + uSeed + fi * 1.37);
+    rays += pow(max(0.0, wave * 0.5 + 0.5), mix(3.4, 1.2, uSoftness)) * (0.46 - fi * 0.1);
+  }
+
+  float core = exp(-dist * mix(2.8, 1.3, uSoftness));
+  float radial = exp(-dist * mix(1.45, 0.65, uSoftness));
+  float burst = (core * 0.85 + rays * radial * 0.92) * uIntensity;
+
+  // Rich distressed dark edges -> warm bronze -> antique gold -> luminous core
+  vec3 col = mix(uColor0, uColor1, smoothstep(0.18, 0.88, patina * (0.45 + 0.75 * radial)));
+  col = mix(col, uColor2, clamp(burst * (0.62 + 0.58 * t1), 0.0, 1.0));
+  col += uColor3 * pow(max(0.0, burst * 0.78), 1.65) * 0.95;
+
+  // Tactile weathered scratches/dust highlights
+  float scratch = smoothstep(0.76, 0.96, t2) * 0.16;
+  col += uColor3 * scratch * radial;
+
+  fragColor = finishColor(uTransparent > 0.5 ? col * clamp(burst, 0.0, 1.0) : col, clamp(burst * 0.85, 0.0, 1.0));
+}
+`;
+
+const MOLTEN_SILK_SHADER = `${COMMON_GLSL}
+void main() {
+  float aspect = uResolution.x / max(uResolution.y, 1.0);
+  vec2 p = vUv - uOrigin;
+  p.x *= aspect;
+  p = rotate2D(p, uAngle) / max(uScale, 0.25);
+
+  float phase = TAU * uT * max(1.0, floor(uCycles + 0.5));
+  float s = uSeed * 0.23;
+
+  // Rich dark-bordered molten ember/silk wash (2026 Sunday Screens fiery reds & teals)
+  vec2 q = p;
+  q += vec2(sin(p.y * 2.1 + phase + s), cos(p.x * 1.9 - phase + s * 1.2)) * mix(0.22, 0.52, uSoftness);
+  float n1 = fbm3(vec3(q * 1.35 + vec2(cos(phase), sin(phase)) * 0.35, sin(phase) * 0.4 + s));
+  float n2 = fbm3(vec3(q * 2.3 + vec2(n1 * 1.4, -n1 * 0.9), cos(phase) * 0.45 + s));
+
+  // Luminous diagonal fold rising from corner/center
+  float fold = smoothstep(0.18, 0.88, n1 * 0.65 + n2 * 0.55);
+  float hotCore = pow(max(0.0, fold), mix(3.2, 1.6, uSoftness));
+  float edgeMask = exp(-dot(p * vec2(0.85, 1.15), p * vec2(0.85, 1.15)) * mix(1.4, 0.45, uSoftness));
+
+  vec3 col = mix(uColor0, uColor1, smoothstep(0.05, 0.62, fold * (0.4 + 0.75 * edgeMask)));
+  col = mix(col, uColor2, hotCore * (0.55 + 0.65 * edgeMask));
+  col += uColor3 * pow(max(0.0, hotCore * edgeMask), 1.4) * 0.85 * uIntensity;
+  col *= mix(0.82, 1.28, clamp(uIntensity * 0.65, 0.0, 1.4));
+
+  fragColor = finishColor(col, clamp((fold * edgeMask) * uIntensity, 0.0, 1.0));
+}
+`;
+
+const STARFALL_SHADER = `${COMMON_GLSL}
+void main() {
+  float aspect = uResolution.x / max(uResolution.y, 1.0);
+  float tNorm = fract(uT * max(1.0, floor(uCycles + 0.5)));
+  vec3 col = uTransparent > 0.5 ? vec3(0.0) : uColor0;
+  float alphaAccum = 0.0;
+
+  // 2 parallax layers of vertical glowing meteor rain streaks falling seamlessly
+  for (int layer = 0; layer < 2; layer++) {
+    float fl = float(layer);
+    float cols = (layer == 0 ? mix(22.0, 56.0, uDensity) : mix(12.0, 32.0, uDensity)) / max(uScale, 0.35);
+    float rows = layer == 0 ? 3.0 : 2.0;
+    vec2 p = vec2(vUv.x * aspect, vUv.y);
+    p = rotate2D(p - 0.5, uAngle) + 0.5;
+
+    float colId = floor(p.x * cols);
+    float colX = fract(p.x * cols) - 0.5;
+    float rnd = hash21(vec2(colId + fl * 17.3, uSeed * 2.1));
+    float rnd2 = hash21(vec2(colId * 3.1 + fl * 9.7, uSeed + 5.2));
+
+    // Exact integer wrap speeds so frame N == frame 0
+    float fallSpeed = (layer == 0 ? 1.0 : 2.0) + floor(rnd * 2.0);
+    float yTrack = fract(p.y * rows + tNorm * fallSpeed + rnd2);
+
+    float tailLen = mix(0.28, 0.68, uSoftness) * (0.65 + 0.55 * rnd);
+    float tail = smoothstep(0.0, 0.05, yTrack) * smoothstep(tailLen, 0.02, yTrack);
+    float head = exp(-abs(yTrack - 0.03) * 42.0);
+    float width = mix(0.06, 0.16, uSoftness) * (layer == 0 ? 0.85 : 1.15);
+    float streakX = exp(-pow(abs(colX) / max(width, 0.02), 2.0));
+
+    float streakMask = step(mix(0.62, 0.12, uDensity), rnd);
+    float e = (tail * 0.85 + head * 1.45) * streakX * streakMask * uIntensity * (layer == 0 ? 0.72 : 1.0);
+    vec3 sCol = mix(uColor1, uColor2, rnd2);
+    sCol = mix(sCol, uColor3, clamp(head * 0.9 + tail * 0.35, 0.0, 1.0));
+    col += sCol * e;
+    alphaAccum += e * 0.78;
+  }
+
+  fragColor = finishColor(col, clamp(alphaAccum, 0.0, 1.0));
+}
+`;
+
+const VELVET_CURTAINS_SHADER = `${COMMON_GLSL}
+void main() {
+  float aspect = uResolution.x / max(uResolution.y, 1.0);
+  float phase = TAU * uT * max(1.0, floor(uCycles + 0.5));
+  vec2 p = vUv - 0.5;
+  p.x *= aspect;
+  p = rotate2D(p, uAngle) / max(uScale, 0.35);
+
+  float pleats = mix(8.0, 26.0, uDensity);
+  float sway = sin(phase + p.y * 1.4 + uSeed * 0.2) * 0.08 * mix(0.4, 1.2, uSoftness);
+  float xCoord = (p.x + sway) * pleats;
+
+  // Multi-harmonic velvet drapery folds
+  float fold1 = 0.5 + 0.5 * sin(xCoord * TAU + sin(p.y * 2.2 + phase) * 0.5);
+  float fold2 = 0.5 + 0.5 * sin(xCoord * TAU * 0.5 + 1.3 + cos(phase + p.x * 2.0) * 0.35);
+  float ridge = pow(max(0.0, fold1), mix(2.6, 0.9, uSoftness)) * (0.65 + 0.35 * fold2);
+
+  // Subtle fabric weave noise
+  float weave = hash21(floor(vUv * vec2(uResolution.x * 0.5, uResolution.y * 0.15))) * 0.06;
+  float vLight = smoothstep(-0.65, 0.65, p.y) * 0.45 + 0.55;
+  float spec = pow(max(0.0, ridge), 3.4) * vLight;
+
+  vec3 col = mix(uColor0, uColor1, ridge * vLight + weave);
+  col = mix(col, uColor2, spec * 0.72);
+  col += uColor3 * pow(max(0.0, spec), 2.2) * 0.45 * uIntensity;
+  col *= mix(0.75, 1.25, clamp(uIntensity * 0.65, 0.0, 1.35));
+
+  fragColor = finishColor(uTransparent > 0.5 ? col * clamp(ridge * 0.85, 0.0, 1.0) : col, clamp(ridge * 0.85, 0.0, 1.0));
+}
+`;
+
+const CANDLE_BOKEH_SHADER = `${COMMON_GLSL}
+void main() {
+  float aspect = uResolution.x / max(uResolution.y, 1.0);
+  float phase = TAU * uT * max(1.0, floor(uCycles + 0.5));
+  vec3 col = uTransparent > 0.5 ? vec3(0.0) : uColor0;
+  float alphaAccum = 0.0;
+
+  // Row of staggered soft-focus glowing taper candles along bottom half (Silent Night)
+  for (int i = 0; i < 12; i++) {
+    float fi = float(i);
+    float rnd = hash21(vec2(fi * 3.17, uSeed * 1.43));
+    float rnd2 = hash21(vec2(fi * 7.11 + 2.3, uSeed));
+    if (rnd < mix(0.45, 0.0, uDensity)) continue;
+
+    float cx = (fi + 0.5) / 12.0 + (rnd - 0.5) * 0.055;
+    float flameY = mix(0.32, 0.56, rnd2) + (uOrigin.y - 0.5) * 0.25;
+    float flicker = sin(phase * (1.0 + floor(rnd * 2.0)) + rnd * TAU);
+    float fScale = mix(0.85, 1.28, rnd2) * max(uScale, 0.45);
+    float soft = mix(0.008, 0.024, uSoftness) * fScale;
+
+    vec2 fp = vec2((vUv.x - cx) * aspect, vUv.y - flameY);
+    fp.x -= flicker * 0.004 * smoothstep(0.0, 0.08, fp.y);
+
+    // Teardrop flame SDF approximation
+    float fy = fp.y / (0.095 * fScale);
+    float widthAtY = max(0.002, (1.0 - smoothstep(-0.35, 1.0, fy)) * smoothstep(-0.55, 0.05, fy) * 0.026 * fScale);
+    float flameDist = length(vec2(fp.x / max(widthAtY, 0.004), fy - 0.22));
+    float flame = exp(-flameDist * flameDist * mix(1.4, 0.65, uSoftness)) * (0.85 + 0.15 * flicker);
+
+    // Out-of-focus warm golden bokeh halo around each flame
+    float halo = exp(-length(fp) * mix(12.0, 5.8, uSoftness) / fScale) * 0.72;
+
+    // Soft glowing candle wax body underneath flame
+    float bodyTop = flameY - 0.025 * fScale;
+    float bodyMask = smoothstep(bodyTop, bodyTop - 0.03, vUv.y) * smoothstep(0.0, 0.12, vUv.y);
+    float bodyX = exp(-pow(abs((vUv.x - cx) * aspect) / max(0.018 * fScale + soft * 0.5, 0.008), 2.8));
+    float body = bodyX * bodyMask * (0.35 + 0.65 * exp(-max(0.0, bodyTop - vUv.y) * 3.8));
+
+    vec3 cFlame = mix(uColor2, uColor3, clamp(flame * 1.15, 0.0, 1.0));
+    vec3 cBody = mix(uColor1, uColor2, 0.45) * body * 0.85;
+    vec3 cHalo = mix(uColor1, uColor2, 0.65) * halo * 0.62;
+
+    float e = (flame + halo * 0.5 + body * 0.6) * uIntensity;
+    col += (cFlame * flame * 1.2 + cHalo + cBody) * uIntensity;
+    alphaAccum += e * 0.65;
+  }
+
+  fragColor = finishColor(col, clamp(alphaAccum, 0.0, 1.0));
+}
+`;
+
+const RECT_TUNNEL_SHADER = `${COMMON_GLSL}
+void main() {
+  float aspect = uResolution.x / max(uResolution.y, 1.0);
+  vec2 p = vUv - uOrigin;
+  p.x *= aspect;
+  p = rotate2D(p, uAngle) / max(uScale, 0.35);
+
+  float tNorm = fract(uT * max(1.0, floor(uCycles + 0.5)));
+  // Seamless infinite perspective nested rounded rectangles (2026 warm amber tunnel)
+  vec2 boxScale = vec2(0.55, 1.0);
+  vec2 q = abs(p) * boxScale;
+  float r = (length(max(q, 0.0)) + max(q.x, q.y)) * 0.5;
+  r = max(r, 0.02);
+
+  float rings = mix(3.5, 9.0, uDensity);
+  float depth = log(r + 0.03) * 1.85 - tNorm * 2.0;
+  float f = fract(depth * rings * 0.35);
+  float edge = min(f, 1.0 - f);
+
+  float thickness = mix(0.035, 0.14, uSoftness);
+  float frameLine = exp(-pow(edge / max(thickness, 0.008), 1.9));
+  float innerGlow = exp(-pow(edge / max(thickness * 2.8, 0.02), 1.3)) * 0.48;
+
+  // Inner bright core fades cleanly into deep outer walls
+  float fade = exp(-r * 0.72) * (0.45 + 0.55 * smoothstep(0.0, 0.2, r));
+  float centerCore = exp(-r * mix(8.0, 4.2, uSoftness)) * 0.85;
+
+  float energy = (frameLine * 0.95 + innerGlow + centerCore) * fade * uIntensity;
+  vec3 tint = mix(uColor1, uColor2, clamp(1.0 - r * 1.4, 0.0, 1.0));
+  tint = mix(tint, uColor3, clamp(frameLine * 0.55 + centerCore, 0.0, 1.0));
+  vec3 col = uTransparent > 0.5 ? tint * energy : (uColor0 + tint * energy);
+
+  fragColor = finishColor(col, clamp(energy * 0.85, 0.0, 1.0));
+}
+`;
+
+const PAINT_CANVAS_SHADER = `${COMMON_GLSL}
+void main() {
+  float aspect = uResolution.x / max(uResolution.y, 1.0);
+  float phase = TAU * uT * max(1.0, floor(uCycles + 0.5));
+  vec2 p = vUv - uOrigin;
+  p.x *= aspect;
+  p = rotate2D(p, uAngle) / max(uScale, 0.35);
+
+  // Impasto Renaissance brush strokes + weathered gold-leaf flake highlights
+  vec2 drift = vec2(cos(phase), sin(phase)) * 0.22;
+  float warp1 = fbm3(vec3(p * 2.1 + drift, sin(phase) * 0.25 + uSeed * 0.17));
+  float warp2 = fbm3(vec3(p * 3.8 + vec2(warp1 * 1.6, -warp1 * 1.1) - drift * 0.7, cos(phase) * 0.25 + uSeed * 0.31));
+  float stroke = fbm3(vec3(vec2(p.x * 8.5, p.y * 2.2) + warp2 * 1.8, sin(phase + 1.1) * 0.2 + uSeed));
+  float grain = hash21(floor(vUv * uResolution * 0.55) + uSeed * 2.9);
+
+  float pigment = smoothstep(0.18, 0.84, warp1 * 0.55 + stroke * 0.45);
+  float goldLeaf = smoothstep(mix(0.72, 0.54, uDensity), 0.92, warp2 * 0.7 + stroke * 0.3) * (0.65 + 0.35 * grain);
+  float centerMask = exp(-dot(p * vec2(0.8, 1.05), p * vec2(0.8, 1.05)) * mix(1.8, 0.45, uSoftness));
+
+  vec3 col = mix(uColor0, uColor1, pigment * (0.45 + 0.65 * centerMask));
+  col = mix(col, uColor2, smoothstep(0.42, 0.88, warp2) * centerMask * 0.85);
+  col += uColor3 * goldLeaf * (0.45 + 0.65 * centerMask) * uIntensity * 0.95;
+  col *= (0.9 + 0.16 * grain) * mix(0.82, 1.22, clamp(uIntensity * 0.65, 0.0, 1.3));
+
+  fragColor = finishColor(col, clamp((pigment * 0.7 + goldLeaf) * uIntensity, 0.0, 1.0));
+}
+`;
+
+const FLUTED_GLASS_SHADER = `${COMMON_GLSL}
+void main() {
+  float aspect = uResolution.x / max(uResolution.y, 1.0);
+  float phase = TAU * uT * max(1.0, floor(uCycles + 0.5));
+  vec2 p = vUv - 0.5;
+  p.x *= aspect;
+  p = rotate2D(p, uAngle) / max(uScale, 0.35);
+
+  // Vertical ribbed architectural glass panes catching sweeping light
+  float flutes = mix(14.0, 48.0, uDensity);
+  float ribPhase = p.x * flutes * TAU;
+  float rib = 0.5 + 0.5 * cos(ribPhase);
+  float edge = pow(max(0.0, sin(ribPhase * 0.5)), mix(6.0, 2.2, uSoftness));
+  float sweep = 0.5 + 0.5 * sin(p.x * 2.2 + phase + uSeed * 0.25);
+  float vHaze = exp(-pow(p.y * 1.4, 2.0));
+
+  float light = (edge * 0.72 + rib * 0.28) * mix(0.32, 1.15, sweep) * (0.45 + 0.55 * vHaze) * uIntensity;
+  vec3 tint = mix(uColor1, uColor2, rib);
+  tint = mix(tint, uColor3, edge * sweep * 0.7);
+  vec3 col = uTransparent > 0.5 ? tint * light : (uColor0 + tint * light);
+
+  fragColor = finishColor(col, clamp(light * 0.78, 0.0, 1.0));
+}
+`;
+
+const CHROMATIC_BLOOM_SHADER = `${COMMON_GLSL}
+void main() {
+  float aspect = uResolution.x / max(uResolution.y, 1.0);
+  vec2 delta = vUv - uOrigin;
+  delta.x *= aspect;
+  vec2 p = rotate2D(delta, uAngle);
+  float dist = length(p);
+  float ang = atan(p.y, p.x);
+
+  float phase = TAU * uT * max(1.0, floor(uCycles + 0.5));
+  // Soft prismatic lens dispersion rays ("Gratitude — Visual: Fragrance")
+  float fan = pow(max(0.0, sin(ang * mix(4.0, 10.0, uDensity) + sin(phase) * 0.45 + uSeed) * 0.5 + 0.5), mix(2.2, 0.85, uSoftness));
+  float radial = exp(-dist * mix(2.4, 0.85, uSoftness) / max(uScale, 0.35));
+  float prism = 0.5 + 0.5 * cos(ang * 3.0 + phase + vec3(0.0, 2.094, 4.188)).x;
+  vec3 spectrum = 0.5 + 0.5 * cos(ang * 2.0 + dist * 4.0 + phase + vec3(0.0, 2.09, 4.19));
+
+  vec3 warmWash = mix(uColor1, uColor2, clamp(fan * 0.8 + dist * 0.4, 0.0, 1.0));
+  vec3 leak = mix(warmWash, spectrum * uColor3, mix(0.25, 0.68, prism) * smoothstep(0.1, 0.6, dist)) * (fan * 0.75 + 0.42) * radial * uIntensity;
+  vec3 col = uTransparent > 0.5 ? leak : (uColor0 + leak);
+
+  fragColor = finishColor(col, clamp(length(leak) * 0.62, 0.0, 1.0));
+}
+`;
+
+const STORM_OCEAN_SHADER = `${COMMON_GLSL}
+void main() {
+  float aspect = uResolution.x / max(uResolution.y, 1.0);
+  float phase = TAU * uT * max(1.0, floor(uCycles + 0.5));
+  vec2 p = vUv;
+  p.x = (p.x - 0.5) * aspect;
+  p = rotate2D(p, uAngle * 0.35) / max(uScale, 0.35);
+
+  // Rolling dark foamy ocean waves with ridge fBM crests
+  vec2 waveUv = vec2(p.x * 2.2, p.y * 4.8);
+  vec2 flow = vec2(cos(phase) * 0.38, sin(phase) * 0.45);
+  float n1 = fbm3(vec3(waveUv + flow, sin(phase) * 0.55 + uSeed * 0.13));
+  float n2 = fbm3(vec3(waveUv * 2.1 + vec2(n1 * 1.4, -n1 * 0.8) - flow * 0.6, cos(phase) * 0.55 + uSeed * 0.27));
+  float ridge = pow(max(0.0, 1.0 - abs(n2 * 2.0 - 1.0)), mix(2.8, 1.2, uSoftness));
+  float foam = smoothstep(mix(0.62, 0.38, uDensity), 0.94, n1 * 0.45 + ridge * 0.75);
+
+  vec3 water = mix(uColor0, uColor1, smoothstep(0.12, 0.88, n1));
+  water = mix(water, uColor2, ridge * 0.68);
+  water += uColor3 * foam * 0.85 * uIntensity;
+  water *= (0.65 + 0.42 * smoothstep(0.0, 1.0, vUv.y));
+
+  fragColor = finishColor(uTransparent > 0.5 ? water * clamp(foam + ridge * 0.4, 0.0, 1.0) : water, clamp(foam + ridge * 0.45, 0.0, 1.0));
+}
+`;
+
+const KING_STAR_SHADER = `${COMMON_GLSL}
+void main() {
+  float aspect = uResolution.x / max(uResolution.y, 1.0);
+  float phase = TAU * uT * max(1.0, floor(uCycles + 0.5));
+  vec3 col = uTransparent > 0.5 ? vec3(0.0) : uColor0;
+
+  // Deep starfield sky
+  if (uTransparent < 0.5) {
+    vec2 sg = vUv * vec2(72.0 * aspect, 72.0);
+    vec2 sid = floor(sg);
+    vec2 sgv = fract(sg) - 0.5;
+    float srnd = hash21(sid + uSeed * 4.3);
+    if (srnd > mix(0.985, 0.94, uDensity)) {
+      float tw = 0.5 + 0.5 * sin(phase * (1.0 + floor(srnd * 2.0)) + srnd * TAU);
+      col += mix(vec3(1.0), uColor2, 0.3) * smoothstep(0.14, 0.0, length(sgv)) * tw * 0.65;
+    }
+  }
+
+  // Radiant Bethlehem King Star flare + rainbow halo ring
+  vec2 sp = vec2((vUv.x - uOrigin.x) * aspect, vUv.y - uOrigin.y) / max(uScale, 0.35);
+  float d = length(sp);
+  float pulse = 0.9 + 0.1 * sin(phase + uSeed);
+  float core = exp(-d * mix(16.0, 7.5, uSoftness)) * 1.45 * pulse;
+  float halo = exp(-d * mix(5.5, 2.8, uSoftness)) * 0.65 * pulse;
+
+  // Crisp anisotropic 4-point cross flare
+  float rayH = exp(-abs(sp.y) * 68.0) * exp(-abs(sp.x) * 4.8) * 0.9;
+  float rayV = exp(-abs(sp.x) * 68.0) * exp(-abs(sp.y) * 3.8) * 1.15;
+
+  // Subtle rainbow lens ring around star
+  float ringR = 0.42;
+  float lensRing = exp(-pow((d - ringR) / 0.065, 2.0)) * 0.28;
+  vec3 prismRing = 0.5 + 0.5 * cos(d * 24.0 + atan(sp.y, sp.x) * 2.0 + vec3(0.0, 2.09, 4.19));
+
+  vec3 starCol = uColor3 * (core + rayH + rayV) + uColor2 * halo + prismRing * lensRing;
+  col += starCol * uIntensity;
+
+  // Illuminated dark mountain silhouette ridge along bottom
+  if (uTransparent < 0.5) {
+    float mx = vUv.x * aspect * 2.4 + uSeed * 0.17;
+    float ridgeH = 0.14 + 0.24 * exp(-pow((vUv.x - 0.5) * 3.8, 2.0)) + (fbm3(vec3(mx * 1.8, 1.3, uSeed * 0.1)) - 0.5) * 0.16;
+    if (vUv.y < ridgeH) {
+      float slopeLight = smoothstep(ridgeH - 0.12, ridgeH, vUv.y);
+      float tex = fbm3(vec3(mx * 4.5, vUv.y * 8.0, 0.5));
+      col = mix(uColor0 * 0.65, uColor1 * (0.45 + 0.85 * tex), slopeLight * exp(-abs(vUv.x - 0.5) * 3.2));
+    }
+  }
+
+  fragColor = finishColor(col, clamp((core + halo + rayH + rayV) * 0.85, 0.0, 1.0));
+}
+`;
+
+const LIGHT_STREAKS_SHADER = `${COMMON_GLSL}
+void main() {
+  float aspect = uResolution.x / max(uResolution.y, 1.0);
+  float phase = TAU * uT * max(1.0, floor(uCycles + 0.5));
+  vec2 p = (vUv - 0.5);
+  p.x *= aspect;
+  p = rotate2D(p, uAngle) / max(uScale, 0.35);
+
+  // Soft vertical motion-blurred light veil (warm amber, white, slate-blue)
+  vec3 col = uTransparent > 0.5 ? vec3(0.0) : uColor0;
+  float alphaAccum = 0.0;
+
+  float bands = mix(6.0, 18.0, uDensity);
+  for (int i = 0; i < 6; i++) {
+    float fi = float(i);
+    float rnd = hash21(vec2(fi * 4.3, uSeed * 1.7));
+    float cx = (rnd - 0.5) * 1.55 + sin(phase + fi * 1.3 + uSeed) * 0.14;
+    float w = mix(0.035, 0.16, uSoftness) * (0.7 + 0.7 * hash21(vec2(fi, 8.1)));
+    float streakX = exp(-pow(abs(p.x - cx) / max(w, 0.01), 2.2));
+    float vDrift = sin(p.y * 2.4 + phase + fi * 1.7 + uSeed * 0.3) * 0.4 + 0.6;
+    float vBlur = exp(-pow(p.y * mix(1.5, 0.65, uSoftness), 2.0));
+    float n = fbm3(vec3(p.x * bands * 0.35 + fi, p.y * 0.45 + sin(phase) * 0.25, cos(phase) * 0.25 + uSeed));
+    float e = streakX * vBlur * vDrift * (0.45 + 0.9 * n) * uIntensity * 0.58;
+
+    vec3 bandCol = i < 2 ? uColor1 : (i < 4 ? uColor2 : uColor3);
+    col += bandCol * e;
+    alphaAccum += e * 0.7;
+  }
+
+  fragColor = finishColor(col, clamp(alphaAccum, 0.0, 1.0));
+}
+`;
+
+const SOLAR_ORB_SHADER = `${COMMON_GLSL}
+void main() {
+  float aspect = uResolution.x / max(uResolution.y, 1.0);
+  float phase = TAU * uT * max(1.0, floor(uCycles + 0.5));
+  vec2 delta = vUv - uOrigin;
+  delta.x *= aspect;
+  float dist = length(delta);
+
+  // Soft minimal glowing sun / amber orb floating in matte darkness
+  float breathe = 1.0 + sin(phase + uSeed * 0.2) * 0.035;
+  float r = mix(0.2, 0.42, clamp(uScale * 0.5, 0.1, 1.0)) * breathe;
+  float blurEdge = mix(0.04, 0.22, uSoftness);
+
+  float disc = smoothstep(r + blurEdge, max(0.0, r - blurEdge * 0.65), dist);
+  float rimGlow = exp(-abs(dist - r * 0.88) * mix(10.0, 4.5, uSoftness)) * 0.55;
+  float outerAura = exp(-dist * mix(4.2, 1.8, uSoftness)) * 0.48;
+
+  // Vertical warmth fade inside the orb (golden top -> deep burnt orange bottom)
+  float innerGrad = smoothstep(r, -r, delta.y);
+  float tex = fbm3(vec3(delta * 4.5 + vec2(cos(phase), sin(phase)) * 0.28, sin(phase) * 0.25 + uSeed * 0.1));
+  vec3 orbCol = mix(uColor3, uColor2, clamp(innerGrad * 0.78 + (tex - 0.5) * 0.25, 0.0, 1.0));
+  orbCol = mix(orbCol, uColor1, smoothstep(0.5, 1.0, dist / max(r, 0.05)));
+
+  vec3 col = uTransparent > 0.5 ? vec3(0.0) : uColor0;
+  col += (orbCol * disc + uColor2 * rimGlow + mix(uColor1, uColor2, 0.5) * outerAura) * uIntensity;
+  float alpha = clamp((disc + rimGlow * 0.65 + outerAura * 0.45) * uIntensity, 0.0, 1.0);
+
+  fragColor = finishColor(col, alpha);
+}
+`;
+
+const CHROME_FOLD_SHADER = `${COMMON_GLSL}
+void main() {
+  float aspect = uResolution.x / max(uResolution.y, 1.0);
+  float phase = TAU * uT * max(1.0, floor(uCycles + 0.5));
+  vec2 p = vUv - uOrigin;
+  p.x *= aspect;
+  p = rotate2D(p, uAngle) / max(uScale, 0.35);
+
+  // Sculptural liquid chrome / satin ridge gliding across obsidian void
+  float s = uSeed * 0.19;
+  float curve = sin(p.x * 2.1 + phase + s) * 0.26 + cos(p.x * 1.15 - phase) * 0.14;
+  float d1 = p.y - curve;
+  float d2 = p.y - curve * 0.65 + 0.28;
+
+  float ridgeSharp = mix(14.0, 4.2, uSoftness);
+  float silk1 = exp(-pow(abs(d1) * ridgeSharp, 1.65));
+  float silk2 = exp(-pow(abs(d2) * (ridgeSharp * 0.55), 1.8)) * 0.52;
+  float broad = exp(-pow(abs(d1) * 2.2, 1.8)) * 0.35;
+
+  // Fine directional metallic sheen
+  float sheen = 0.68 + 0.32 * fbm3(vec3(p * 3.0 + vec2(cos(phase), sin(phase)) * 0.3, s));
+  float light = (silk1 * 1.05 + silk2 + broad) * sheen * uIntensity;
+
+  vec3 metal = mix(uColor1, uColor2, clamp(silk1 + broad * 0.4, 0.0, 1.0));
+  metal = mix(metal, uColor3, clamp(pow(max(0.0, silk1), 2.1), 0.0, 1.0));
+  vec3 col = uTransparent > 0.5 ? metal * light : (uColor0 + metal * light);
+
+  fragColor = finishColor(col, clamp(light * 0.85, 0.0, 1.0));
+}
+`;
+
+const SKY_CLOUDS_SHADER = `${COMMON_GLSL}
+void main() {
+  float aspect = uResolution.x / max(uResolution.y, 1.0);
+  float phase = TAU * uT * max(1.0, floor(uCycles + 0.5));
+  vec2 p = vec2((vUv.x - 0.5) * aspect, vUv.y) * (1.8 / max(uScale, 0.35));
+
+  // Daylight peaceful cumulus clouds drifting lazily across azure sky
+  vec2 drift = vec2(cos(phase) * 0.35, sin(phase) * 0.14);
+  float n1 = fbm3(vec3(p + drift + uSeed * 0.17, sin(phase) * 0.25));
+  float n2 = fbm3(vec3(p * 2.15 + vec2(n1 * 0.8, -n1 * 0.45) - drift * 0.5, cos(phase) * 0.28 + uSeed * 0.11));
+  float puffs = n1 * 0.62 + n2 * 0.48;
+
+  float cover = mix(0.62, 0.34, uDensity);
+  float cloudMask = smoothstep(cover - mix(0.1, 0.26, uSoftness), cover + 0.26, puffs);
+  float sunlit = smoothstep(0.32, 0.92, n2 + vUv.y * 0.25);
+
+  vec3 sky = mix(uColor1, uColor0, smoothstep(0.12, 0.96, vUv.y));
+  vec3 cloudShade = mix(uColor2, uColor3, sunlit);
+  vec3 col = mix(sky, cloudShade, clamp(cloudMask * uIntensity, 0.0, 1.0));
+  if (uTransparent > 0.5) {
+    col = cloudShade * cloudMask * uIntensity;
+  }
+
+  fragColor = finishColor(col, clamp(cloudMask * uIntensity, 0.0, 1.0));
+}
+`;
+
 export const SHADER_SOURCES: Record<ShaderKind, string> = {
   aurora: AURORA_SHADER,
   liquid: LIQUID_SHADER,
@@ -744,6 +1401,25 @@ export const SHADER_SOURCES: Record<ShaderKind, string> = {
   spotlights: SPOTLIGHTS_SHADER,
   'led-grid': LED_GRID_SHADER,
   'strobe-bars': STROBE_BARS_SHADER,
+  'warp-tunnel': WARP_TUNNEL_SHADER,
+  'horizon-grad': HORIZON_GRAD_SHADER,
+  'dot-tunnel': DOT_TUNNEL_SHADER,
+  'op-wave': OP_WAVE_SHADER,
+  'gold-parchment': GOLD_PARCHMENT_SHADER,
+  'molten-silk': MOLTEN_SILK_SHADER,
+  starfall: STARFALL_SHADER,
+  'velvet-curtains': VELVET_CURTAINS_SHADER,
+  'candle-bokeh': CANDLE_BOKEH_SHADER,
+  'rect-tunnel': RECT_TUNNEL_SHADER,
+  'paint-canvas': PAINT_CANVAS_SHADER,
+  'fluted-glass': FLUTED_GLASS_SHADER,
+  'chromatic-bloom': CHROMATIC_BLOOM_SHADER,
+  'storm-ocean': STORM_OCEAN_SHADER,
+  'king-star': KING_STAR_SHADER,
+  'light-streaks': LIGHT_STREAKS_SHADER,
+  'solar-orb': SOLAR_ORB_SHADER,
+  'chrome-fold': CHROME_FOLD_SHADER,
+  'sky-clouds': SKY_CLOUDS_SHADER,
 };
 
 export const SHADER_META: Record<
@@ -819,5 +1495,100 @@ export const SHADER_META: Record<
     label: 'Kinetic Light Bars',
     description: 'Sliding architectural bars for praise sets',
     defaultTransparent: true,
+  },
+  'warp-tunnel': {
+    label: 'Warp Starburst',
+    description: 'High-speed radial streaks bursting outward',
+    defaultTransparent: false,
+  },
+  'horizon-grad': {
+    label: 'Horizon Gradient',
+    description: 'Ultra-smooth breathing 4-stop vertical sky',
+    defaultTransparent: false,
+  },
+  'dot-tunnel': {
+    label: 'Halftone Arch Tunnel',
+    description: 'Perspective dotted arch receding in depth',
+    defaultTransparent: false,
+  },
+  'op-wave': {
+    label: 'Optical Checker Wave',
+    description: 'Rippling monochrome 2026 wave grid',
+    defaultTransparent: false,
+  },
+  'gold-parchment': {
+    label: 'Gold Parchment Burst',
+    description: 'Weathered brushed-gold texture & starburst',
+    defaultTransparent: false,
+  },
+  'molten-silk': {
+    label: 'Molten Liquid Glow',
+    description: 'Deep obsidian fold with radiant warm silk',
+    defaultTransparent: false,
+  },
+  starfall: {
+    label: 'Starfall Rain',
+    description: 'Seamless falling glowing meteor streaks',
+    defaultTransparent: true,
+  },
+  'velvet-curtains': {
+    label: 'Velvet Curtains',
+    description: 'Swaying pleated stage drapery & sheen',
+    defaultTransparent: false,
+  },
+  'candle-bokeh': {
+    label: 'Candlelight Flames',
+    description: 'Soft-focus flickering sanctuary candles',
+    defaultTransparent: true,
+  },
+  'rect-tunnel': {
+    label: 'Nested Frame Tunnel',
+    description: 'Glowing rounded-rect perspective loop',
+    defaultTransparent: false,
+  },
+  'paint-canvas': {
+    label: 'Renaissance Paint',
+    description: 'Oil brush canvas with gold-leaf highlights',
+    defaultTransparent: false,
+  },
+  'fluted-glass': {
+    label: 'Fluted Glass',
+    description: 'Vertical ribbed sanctuary glass refraction',
+    defaultTransparent: true,
+  },
+  'chromatic-bloom': {
+    label: 'Chromatic Lens Leak',
+    description: 'Soft prismatic rainbow lens dispersion',
+    defaultTransparent: true,
+  },
+  'storm-ocean': {
+    label: 'Stormy Ocean Waves',
+    description: 'Turbulent dark sea & rolling foam crests',
+    defaultTransparent: false,
+  },
+  'king-star': {
+    label: 'King Star Ridge',
+    description: 'Bethlehem flare & rainbow halo over peak',
+    defaultTransparent: false,
+  },
+  'light-streaks': {
+    label: 'Vertical Light Veil',
+    description: 'Soft motion-blurred glowing vertical streaks',
+    defaultTransparent: true,
+  },
+  'solar-orb': {
+    label: 'Amber Solar Orb',
+    description: 'Minimal glowing warm sun disc on dark stage',
+    defaultTransparent: false,
+  },
+  'chrome-fold': {
+    label: 'Liquid Chrome Fold',
+    description: 'Sculptural satin-silver light wave on black',
+    defaultTransparent: false,
+  },
+  'sky-clouds': {
+    label: 'Daylight Sky Clouds',
+    description: 'Peaceful cumulus clouds on bright azure sky',
+    defaultTransparent: false,
   },
 };

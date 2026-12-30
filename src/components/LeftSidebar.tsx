@@ -48,8 +48,10 @@ const SHAPE_ROWS: { kind: ShapeKind; label: string; tag: string; desc: string }[
   { kind: 'arch', label: 'Sanctuary Arch', tag: 'STROKE', desc: 'Single rounded cathedral window frame' },
   { kind: 'double-arch', label: 'Twin Arches', tag: 'STROKE', desc: 'Paired symmetrical architectural arches' },
   { kind: 'cross', label: 'Cross Motif', tag: 'VECTOR', desc: 'Minimalist glowing sanctuary cross' },
+  { kind: 'neon-cross', label: 'Neon Tube Cross', tag: 'GLOW', desc: 'Layered glowing white neon tube cross' },
   { kind: 'dove', label: 'Geometric Dove', tag: 'VECTOR', desc: 'Stylized peace dove silhouette' },
   { kind: 'crown', label: 'Crown Motif', tag: 'STROKE', desc: 'Sharp three-peak crown accent' },
+  { kind: 'faceted-gem', label: 'Faceted Ornament', tag: 'POLY', desc: 'Shaded low-poly geometric ornament' },
   { kind: 'ring', label: 'Halo Ring', tag: 'STROKE', desc: 'Clean circular / elliptical ring' },
   { kind: 'circle', label: 'Glow Orb', tag: 'RADIAL', desc: 'Soft ambient radial light sphere' },
   { kind: 'rounded-rect', label: 'Frame Box', tag: 'STROKE', desc: 'Rounded border card or outline' },
@@ -65,6 +67,9 @@ const SHAPE_ROWS: { kind: ShapeKind; label: string; tag: string; desc: string }[
 const KINETIC_ROWS: { kind: KineticKind; label: string; tag: string; desc: string }[] = [
   { kind: 'marquee', label: 'Kinetic Marquee Wall', tag: 'LOOP', desc: 'Alternating tilted scrolling word wall (SANTO style)' },
   { kind: 'matrix-word', label: 'LED Matrix Word', tag: 'MASK', desc: 'Giant word carved from scrolling micro-text, dots, or bars' },
+  { kind: 'arch-wall', label: 'Concentric Arch Wall', tag: 'ARCH', desc: 'Repeating scripture tracing concentric sanctuary arches' },
+  { kind: 'ticker-frame', label: 'Stage Ticker Frame', tag: 'TICKER', desc: 'Rounded LED screen border with scrolling marquee text' },
+  { kind: 'hymnal-sheet', label: 'Vintage Hymnal', tag: 'MUSIC', desc: 'Scrolling golden sheet-music staves & notes' },
   { kind: 'editorial-stack', label: 'Editorial Stack', tag: 'SERIF', desc: 'Stacked high-contrast display serif stage title' },
   { kind: 'radial-ring', label: 'Orbit Text Ring', tag: 'SPIN', desc: 'Counter-rotating concentric halo typography' },
 ];

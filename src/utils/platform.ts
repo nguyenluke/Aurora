@@ -11,6 +11,10 @@ export function isModKey(e: KeyboardEvent | React.KeyboardEvent): boolean {
   return isMacPlatform() ? e.metaKey : e.ctrlKey;
 }
 
+export function isAnyModKey(e: KeyboardEvent | React.KeyboardEvent): boolean {
+  return (e.metaKey || e.ctrlKey) && !e.altKey;
+}
+
 export function modLabel(): string {
   return isMacPlatform() ? '⌘' : 'Ctrl';
 }
