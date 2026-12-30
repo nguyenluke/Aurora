@@ -2,6 +2,7 @@ import { X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { DURATION_OPTIONS } from '../data/presets';
 import {
+  buildExportFilename,
   exportMedia,
   makeEven,
   probeEncoderCapabilities,
@@ -9,7 +10,23 @@ import {
 } from '../engine/exporter';
 import type { ExportOptions, ExportProgress, Project } from '../types/project';
 import { formatBytes } from '../utils/id';
-import { triggerBlobDownload } from '../utils/storage';
+import {
+  pickSaveFileHandle,
+  supportsSaveFilePicker,
+  triggerBlobDownload,
+  writeBlobToHandle,
+  type SaveFileHandleLike,
+} from '../utils/storage';
+
+const EXPORT_FILE_TYPES: Record<
+  ExportOptions['format'],
+  { mime: string; description: string; extensions: string[] }
+> = {
+  mp4: { mime: 'video/mp4', description: 'MP4 Video (H.264)', extensions: ['.mp4'] },
+  webm: { mime: 'video/webm', description: 'WebM Video', extensions: ['.webm'] },
+  png: { mime: 'image/png', description: 'PNG Image', extensions: ['.png'] },
+  jpg: { mime: 'image/jpeg', description: 'JPEG Image', extensions: ['.jpg', '.jpeg'] },
+};
 
 interface ExportModalProps {
   project: Project;
@@ -77,7 +94,46 @@ export function ExportModal({ project, currentT, onClose, onNotify }: ExportModa
     };
   }, []);
 
+  const canPickLocation = supportsSaveFilePicker();
+
   const handleStart = async () => {
+    const exportOptions: ExportOptions = {
+      format,
+      width: targetDims.width,
+      height: targetDims.height,
+      fps,
+      duration,
+      bitrateMbps,
+      includeLyricOverlay: includeLyrics,
+      jpgQuality: 0.94,
+    };
+
+    // Match the picker extension if WebCodecs H.264 is unavailable and export falls back to WebM
+    const expectedFormat: ExportOptions['format'] =
+      format === 'mp4' && caps && !caps.mp4Supported ? 'webm' : format;
+    const suggestedName = buildExportFilename(project, {
+      ...exportOptions,
+      format: expectedFormat,
+    });
+    const fileType = EXPORT_FILE_TYPES[expectedFormat];
+
+    // Open Save dialog immediately inside the user click gesture before long GPU encoding starts
+    let fileHandle: SaveFileHandleLike | null = null;
+    if (canPickLocation) {
+      const picked = await pickSaveFileHandle(
+        suggestedName,
+        fileType.mime,
+        fileType.description,
+        fileType.extensions
+      );
+      if (picked.status === 'cancelled') {
+        return;
+      }
+      if (picked.status === 'picked') {
+        fileHandle = picked.handle;
+      }
+    }
+
     const controller = new AbortController();
     abortRef.current = controller;
     setIsExporting(true);
@@ -93,23 +149,35 @@ export function ExportModal({ project, currentT, onClose, onNotify }: ExportModa
     try {
       const result = await exportMedia(
         project,
-        {
-          format,
-          width: targetDims.width,
-          height: targetDims.height,
-          fps,
-          duration,
-          bitrateMbps,
-          includeLyricOverlay: includeLyrics,
-          jpgQuality: 0.94,
-        },
+        exportOptions,
         currentT,
         (p) => setProgress(p),
         controller.signal
       );
 
-      triggerBlobDownload(result.blob, result.filename);
-      onNotify(`Saved ${result.filename} (${formatBytes(result.blob.size)})`, 'success');
+      const expectedExt = `.${expectedFormat}`;
+      const extMatches = result.filename.toLowerCase().endsWith(expectedExt);
+
+      if (fileHandle && extMatches) {
+        setProgress({
+          phase: 'finalizing',
+          currentFrame: isVideo ? duration * fps : 1,
+          totalFrames: isVideo ? duration * fps : 1,
+          percent: 100,
+          etaSeconds: 0,
+          message: `Writing ${fileHandle.name}`,
+        });
+        await writeBlobToHandle(fileHandle, result.blob);
+        onNotify(`Saved ${fileHandle.name} (${formatBytes(result.blob.size)})`, 'success');
+      } else {
+        triggerBlobDownload(result.blob, result.filename);
+        onNotify(
+          fileHandle && !extMatches
+            ? `Format fell back — downloaded ${result.filename} (${formatBytes(result.blob.size)})`
+            : `Saved ${result.filename} (${formatBytes(result.blob.size)})`,
+          'success'
+        );
+      }
       setIsExporting(false);
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
@@ -268,6 +336,13 @@ export function ExportModal({ project, currentT, onClose, onNotify }: ExportModa
             <strong>{isVideo ? `~${formatBytes(estSizeBytes)}` : format.toUpperCase()}</strong>
           </div>
 
+          <div className="spec-row">
+            <span>Save location</span>
+            <strong style={{ color: 'var(--ink-2)', fontWeight: 500 }}>
+              {canPickLocation ? 'Choose folder on export' : 'Browser download prompt'}
+            </strong>
+          </div>
+
           {project.lyricOverlay.enabled && (
             <div
               className="toggle-row"
@@ -335,7 +410,15 @@ export function ExportModal({ project, currentT, onClose, onNotify }: ExportModa
                 <button className="btn" onClick={onClose}>
                   Close
                 </button>
-                <button className="btn btn-primary" onClick={handleStart}>
+                <button
+                  className="btn btn-primary"
+                  onClick={handleStart}
+                  title={
+                    canPickLocation
+                      ? 'Opens Save As dialog to choose folder and filename'
+                      : 'Exports via browser download'
+                  }
+                >
                   Export {targetDims.height >= 2160 ? '4K' : `${targetDims.height}p`} {format.toUpperCase()}
                 </button>
               </>
